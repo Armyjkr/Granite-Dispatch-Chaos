@@ -13,7 +13,7 @@ return Promise.all(["gdc_a.b64","gdc_b1.b64","gdc_b2.b64","gdc_c1.b64","gdc_c2.b
 }).then(ts=>{
 try{
 const j=ts.map((t,i)=>atob(i?D(t):t.replace(/\s+/g,""))).join("");
-if(j.length!==31224||[...j].reduce((a,c)=>((a*33+c.charCodeAt(0))>>>0),5381)!==2982500371)throw new Error("game files corrupted in transit; tell Fo to re-push");
+if(j.length!==31226||[...j].reduce((a,c)=>((a*33+c.charCodeAt(0))>>>0),5381)!==2363267044)throw new Error("game files corrupted in transit; tell Fo to re-push");
 eval(j);
 }catch(e){fail(e)}
 }).catch(e=>fail(e));
