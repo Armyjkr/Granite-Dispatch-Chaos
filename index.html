@@ -408,11 +408,23 @@ function star(x,y,r,on){
  g.closePath();g.fillStyle=on?C.bubble:C.steel;g.fill();g.strokeStyle=C.ink;g.lineWidth=2;g.stroke();
 }
 
+// building art sheet: fuel station, wash bay and quarry drawn from the repo image
+const BLD_IMG=new Image();let BLD_CANVAS=null,BLD_OK=false;
+const BLD_RECT={fuel:[148,28,1184,836],wash:[1500,56,1140,784],quarry:[1228,792,1376,728]};
+function drawBld(key,R){const [sx,sy,sw,sh]=BLD_RECT[key];const s=Math.min(R.w/sw,R.h/sh);const w=sw*s,h=sh*s;g.drawImage(BLD_CANVAS,sx,sy,sw,sh,R.x+(R.w-w)/2,R.y+(R.h-h)/2,w,h);}
+function drawBldYard(){
+ drawBld('fuel',FUEL);drawBld('wash',WASH);drawBld('quarry',QUARRY);
+ for(const s of SLOTS){g.strokeStyle='#FFEA00';g.lineWidth=3;g.strokeRect(s.x-4,s.y-4,104,58);}
+ rect(270,580,90,70,'#E9ECEF',C.ink,4);
+ txt('DISPATCH',315,600,12,C.ink,'center',false);
+ rect(286,612,58,26,'#8ECAE6',C.ink,2);
+}
 function drawYard(){
  rect(0,0,380,660,C.steel);
  g.fillStyle='rgba(255,255,255,.04)';
  for(let y=0;y<660;y+=20)for(let x=(y/20%2)*20;x<380;x+=40)g.fillRect(x,y,20,20);
  rect(4,4,372,652,null,'#9AA3AF',3);
+ if(BLD_OK){drawBldYard();return;}
  // fuel station: two pump islands under a striped canopy
  rect(FUEL.x,FUEL.y,FUEL.w,FUEL.h,'#D8DEE9',C.ink,4);
  g.fillStyle='#9AA3AF';g.fillRect(FUEL.x+10,FUEL.y+FUEL.h-16,FUEL.w-20,10);
@@ -584,6 +596,8 @@ BTN_IMG.src='Buttonsandword.png';
 const CHR_IMG=new Image();
 CHR_IMG.onload=()=>{CHR_CANVAS=cleanSprite(CHR_IMG);CHR_OK=true;};
 CHR_IMG.src='Gemini_Generated_Image_dd7v8bdd7v8bdd7v.jpg';
+BLD_IMG.onload=()=>{BLD_CANVAS=cleanSprite(BLD_IMG);BLD_OK=true;};
+BLD_IMG.src='Gemini_Generated_Image_fugk8lfugk8lfugk.jpg';
 // draws one character pose in a box of height h at x,y (aspect kept); returns the drawn width
 function drawPortrait(sp,x,y,h){
  const s=CAST[sp.who][sp.pose];
