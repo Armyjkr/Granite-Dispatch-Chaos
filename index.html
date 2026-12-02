@@ -57,14 +57,27 @@ const VT={
 const SLOTS=[{x:40,y:130},{x:40,y:210},{x:40,y:290},{x:40,y:370},{x:210,y:130},{x:210,y:210},{x:210,y:290},{x:210,y:370}];
 const HWY={x0:380,x1:880,lanes:[85,245,405],ret:572};
 const FUEL={x:30,y:20,w:150,h:90}, WASH={x:210,y:20,w:150,h:90}, QUARRY={x:40,y:460,w:280,h:100};
-const SITE={
- 0:{id:0,name:'I-80 REPAVING',x:880,y:0,w:380,h:300,frozen:false},
- 1:{id:1,name:'BRIDGE BUILD',x:880,y:310,w:380,h:350,frozen:false}
+const SITE_POOL={
+ repave:{name:'I-80 REPAVING',col:'#5C5F66',cat:[{need:['lowboy','excavator'],label:'LOWBOY + EXCAVATOR'},{need:['water','grader'],label:'WATER TRUCK + GRADER'},{need:['dozer','dump'],label:'DOZER + BELLY DUMP'}]},
+ bridge:{name:'BRIDGE BUILD',col:'#8B6B4A',cat:[{need:['lowboy','dozer'],label:'LOWBOY + DOZER'},{need:['dump'],label:'BELLY DUMP + 20T AGGREGATE'},{need:['grader','water'],label:'GRADER + WATER TRUCK'},{need:['excavator','dump'],label:'EXCAVATOR + BELLY DUMP'}]},
+ levee:{name:'LEVEE RAISE',col:'#4F6D5A',cat:[{need:['excavator','dump'],label:'EXCAVATOR + BELLY DUMP'},{need:['dozer','water'],label:'DOZER + WATER TRUCK'}]},
+ subdiv:{name:'SUBDIVISION GRADING',col:'#7D5A3C',cat:[{need:['grader','dozer'],label:'GRADER + DOZER'},{need:['water','dump'],label:'WATER TRUCK + BELLY DUMP'},{need:['lowboy','grader'],label:'LOWBOY + GRADER'}]}
 };
-const CATALOG={
- 0:[{need:['lowboy','excavator'],label:'LOWBOY + EXCAVATOR'},{need:['water','grader'],label:'WATER TRUCK + GRADER'},{need:['dozer','dump'],label:'DOZER + BELLY DUMP'}],
- 1:[{need:['lowboy','dozer'],label:'LOWBOY + DOZER'},{need:['dump'],label:'BELLY DUMP + 20T AGGREGATE'},{need:['grader','water'],label:'GRADER + WATER TRUCK'},{need:['excavator','dump'],label:'EXCAVATOR + BELLY DUMP'}]
-};
+const POOL_ORDER=['repave','bridge','levee','subdiv'];
+const SITE={};
+for(const id of POOL_ORDER)SITE[id]={id,name:SITE_POOL[id].name,x:880,y:0,w:380,h:300,frozen:false};
+let ACTIVE=['repave'];
+const maxWait=()=>ACTIVE.length>=3?1:2;
+// jobsites rotate per level: one at first, then more are added as days go on
+function activeForDay(day){
+ const count=Math.min(POOL_ORDER.length,1+Math.floor((day-1)/2));
+ const start=(day-1)%POOL_ORDER.length;
+ return POOL_ORDER.slice(start).concat(POOL_ORDER.slice(0,start)).slice(0,count);
+}
+function layoutSites(){
+ const n=ACTIVE.length,gap=10,h=(660-gap*(n-1))/n;
+ ACTIVE.forEach((id,i)=>{const s=SITE[id];s.x=880;s.w=380;s.y=i*(h+gap);s.h=h;});
+}
 const UPG={
  pumps:{name:'FASTER FUEL PUMPS',max:2,desc:'2nd fuel bay at lv1, faster fueling at lv2',cost:l=>150*(l+1)},
  wash:{name:'DOUBLE WASH BAY',max:1,desc:'Second wash bay',cost:()=>200},
@@ -108,7 +121,9 @@ function resetShift(){
  vehicles=Object.keys(VT).map((k,i)=>new Vehicle(k,i));
  billy={t:2};
  ev={next:rnd(14,20),grid:0};
- SITE[0].frozen=false;SITE[1].frozen=false;
+ ACTIVE=activeForDay(save.day);
+ for(const id of POOL_ORDER)SITE[id].frozen=false;
+ layoutSites();
  spawnT=1.5;
 }
 function startShift(){resetShift();S='play';SFX.horn();say('SHIFT START! MOVE IT!');}
@@ -117,6 +132,25 @@ function endShift(){
  save.score+=shift.score;save.best=Math.max(save.best||0,shift.score);
  save.day++;persist();
  shift.stars=st;S='shop';sel.clear();drag=null;SFX.ding();
+}
+
+/* ---------- restart ---------- */
+const RESTART_BTN={x:20,y:640,w:200,h:44};
+const PAUSE_RESTART={x:640-170,y:360+80,w:340,h:50};
+let restartArmed=0;
+const hasProgress=()=>save.day>1||save.cash>0||save.xp>0;
+// first tap asks for confirmation, a second tap within 3 seconds restarts
+function tryRestart(){
+ const now=performance.now();
+ if(restartArmed&&now-restartArmed<3000){restartArmed=0;restartGame();return;}
+ restartArmed=now;say('TAP RESTART AGAIN TO CONFIRM');SFX.buzz();
+}
+function restartGame(){
+ save.cash=0;save.score=0;save.day=1;save.xp=0;
+ save.up={pumps:0,wash:0,turbo:0,coffee:0,crew:0,traffic:0};
+ persist();
+ S='title';resetShift();
+ say('GAME RESTARTED');
 }
 
 /* ---------- queue / service ---------- */
@@ -200,9 +234,9 @@ function failOrder(o){
  SFX.bad();say('ORDER LOST: '+o.label);
 }
 function spawnOrder(){
- const open=[0,1].filter(i=>orders.filter(o=>o.site===i&&o.phase==='wait').length<2);
+ const open=ACTIVE.filter(id=>orders.filter(o=>o.site===id&&o.phase==='wait').length<maxWait());
  if(!open.length)return;
- const si=pick(open),c=pick(CATALOG[si]);
+ const si=pick(open),c=pick(SITE_POOL[si].cat);
  const key=c.need.slice().sort().join(',');
  if(orders.some(o=>o.site===si&&o.phase==='wait'&&o.key===key))return;
  const rush=save.day>=2&&Math.random()<0.25;
@@ -251,7 +285,7 @@ function failMistake(v){
 function chaos(){
  const r=Math.random();
  if(r<0.34){
-   const s=Math.random()<0.5?SITE[0]:SITE[1];
+   const s=SITE[pick(ACTIVE)];
    if(!s.frozen&&orders.some(o=>o.site===s.id&&o.phase==='wait')){
      s.frozen=true;const i=s.id;bubble('CALTRANS INSPECTOR: DUST CONTROL!',s.x+s.w/2,s.y+s.h/2+OY);
      shift.score=Math.max(0,shift.score-50);
@@ -435,25 +469,34 @@ function drawHighway(){
  }
 }
 function drawSites(){
- for(const i of [0,1]){
-   const s=SITE[i];
-   rect(s.x,s.y,s.w,s.h,i?'#8B6B4A':'#5C5F66',C.ink,4);
-   if(i===0){
-     g.strokeStyle='#1E2229';g.lineWidth=2;
-     for(let k=0;k<6;k++){g.beginPath();g.moveTo(s.x+30+k*60,s.y+230);g.lineTo(s.x+50+k*60,s.y+250);g.stroke();}
-   }else{
-     rect(s.x+200,s.y+200,180,150,'#1D5C9E',null);
-     rect(s.x+230,s.y+230,20,120,'#9AA3AF',C.ink,2);
-     rect(s.x+320,s.y+230,20,120,'#9AA3AF',C.ink,2);
-     g.strokeStyle='#FFB703';g.lineWidth=3;
-     g.beginPath();g.moveTo(s.x+290,s.y+50);g.lineTo(s.x+290,s.y+200);g.moveTo(s.x+250,s.y+60);g.lineTo(s.x+330,s.y+60);g.stroke();
-   }
+ for(const id of ACTIVE){
+   const s=SITE[id];
+   rect(s.x,s.y,s.w,s.h,SITE_POOL[id].col,C.ink,4);
+   siteArt(s);
    txt(s.name,s.x+s.w/2,s.y+18,22,C.yellow,'center');
    if(s.frozen){
      rect(s.x,s.y,s.w,s.h,'rgba(0,0,0,.35)',null);
      txt('CALTRANS HOLD',s.x+s.w/2,s.y+s.h-46,18,C.red,'center');
      txt('TAP HERE: SEND WATER TRUCK',s.x+s.w/2,s.y+s.h-22,14,C.yellow,'center');
    }
+ }
+}
+// decoration for each jobsite, sized to the panel so it works at any count
+function siteArt(s){
+ const id=s.id;
+ if(id==='repave'){
+   g.strokeStyle='#1E2229';g.lineWidth=2;
+   for(let k=0;k<6;k++){const bx=s.x+30+k*50,by=s.y+s.h*0.6;g.beginPath();g.moveTo(bx,by);g.lineTo(bx+20,by+20);g.stroke();}
+ }else if(id==='bridge'){
+   const bx=s.x+s.w*0.5,by=s.y+s.h*0.5;
+   rect(bx-90,by,180,Math.max(30,s.h*0.35),'#1D5C9E',null);
+   rect(bx-60,by+10,20,Math.max(30,s.h*0.3),'#9AA3AF',C.ink,2);
+   rect(bx+40,by+10,20,Math.max(30,s.h*0.3),'#9AA3AF',C.ink,2);
+ }else if(id==='levee'){
+   g.fillStyle='rgba(0,0,0,.22)';g.beginPath();g.moveTo(s.x,s.y+s.h*0.75);g.lineTo(s.x+s.w,s.y+s.h*0.45);g.lineTo(s.x+s.w,s.y+s.h);g.lineTo(s.x,s.y+s.h);g.closePath();g.fill();
+ }else if(id==='subdiv'){
+   g.strokeStyle='rgba(255,255,255,.18)';g.lineWidth=2;
+   for(let i=1;i<4;i++){g.beginPath();g.moveTo(s.x+i*s.w/4,s.y+s.h*0.1);g.lineTo(s.x+i*s.w/4,s.y+s.h*0.95);g.stroke();}
  }
 }
 const SPR_SRC={excavator:[23,29,174,141],dozer:[392,26,162,148],lowboy:[934,190,250,185],dump:[26,395,212,193],water:[612,403,247,186],grader:[586,600,265,159]};
@@ -544,7 +587,7 @@ function drawWorld(){
  g.fillStyle=C.asphalt;g.fillRect(0,0,W,H);
  g.save();g.translate(0,OY);
  drawYard();drawHighway();drawSites();
- for(const s of [0,1])orders.filter(o=>o.site===s&&o.phase!=='gone').forEach((o,i)=>drawCard(o,i));
+ for(const id of ACTIVE)orders.filter(o=>o.site===id&&o.phase!=='gone').forEach((o,i)=>drawCard(o,i));
  for(const v of vehicles)drawVehicle(v);
  if(drag&&drag.moved){g.globalAlpha=0.6;g.strokeStyle=C.bubble;g.lineWidth=3;g.strokeRect(drag.x-48,drag.y-25,96,50);g.globalAlpha=1;}
  g.restore();
@@ -597,6 +640,8 @@ function drawTitle(){
  lines.forEach((l,i)=>txt(l,W/2,320+i*34,18,'#eee','center',false));
  rect(W/2-170,520,340,70,C.orange,C.ink,5);
  txt('START SHIFT',W/2,555,34,C.ink,'center',false);
+ if(hasProgress()){rect(RESTART_BTN.x,RESTART_BTN.y,RESTART_BTN.w,RESTART_BTN.h,C.red,C.ink,4);txt('RESTART GAME',RESTART_BTN.x+RESTART_BTN.w/2,RESTART_BTN.y+RESTART_BTN.h/2,16,'#fff','center');}
+ if(msgT>0)txt(msg,W/2,612,18,C.bubble,'center');
 }
 function drawShop(){
  clickMap=[];
@@ -617,6 +662,9 @@ function drawShop(){
  rect(W/2-170,600,340,56,C.orange,C.ink,5);
  txt('START DAY '+save.day,W/2,628,30,C.ink,'center',false);
  clickMap.push({x:W/2-170,y:600,w:340,h:56,fn:startShift});
+ txt('NEXT SHIFT JOBSITES: '+activeForDay(save.day).map(id=>SITE_POOL[id].name).join(' / '),W/2,590,14,C.yellow,'center');
+ rect(RESTART_BTN.x,RESTART_BTN.y,RESTART_BTN.w,RESTART_BTN.h,C.red,C.ink,4);txt('RESTART GAME',RESTART_BTN.x+RESTART_BTN.w/2,RESTART_BTN.y+RESTART_BTN.h/2,15,'#fff','center');
+ clickMap.push({x:RESTART_BTN.x,y:RESTART_BTN.y,w:RESTART_BTN.w,h:RESTART_BTN.h,fn:tryRestart});
  if(msgT>0)txt(msg,W/2,688,20,C.bubble,'center');
 }
 function buy(k){
@@ -631,6 +679,9 @@ function drawPaused(){
  g.fillStyle='rgba(17,17,17,.7)';g.fillRect(0,0,W,H);
  txt('PAUSED',W/2,H/2-20,56,C.yellow,'center');
  txt('TAP TO RESUME',W/2,H/2+40,22,'#fff','center');
+ rect(PAUSE_RESTART.x,PAUSE_RESTART.y,PAUSE_RESTART.w,PAUSE_RESTART.h,C.red,C.ink,4);
+ txt('RESTART GAME (TAP TWICE)',PAUSE_RESTART.x+PAUSE_RESTART.w/2,PAUSE_RESTART.y+PAUSE_RESTART.h/2,16,'#fff','center');
+ if(msgT>0)txt(msg,W/2,H/2+170,18,C.bubble,'center');
 }
 
 function draw(){
@@ -647,8 +698,8 @@ function draw(){
 /* ---------- input ---------- */
 function pt(e){const r=cv.getBoundingClientRect();return {x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height};}
 function onDown(p){
- if(S==='title'){startShift();return;}
- if(S==='paused'){S='play';return;}
+ if(S==='title'){if(hasProgress()&&inR(p.x,p.y,RESTART_BTN)){tryRestart();return;}startShift();return;}
+ if(S==='paused'){if(inR(p.x,p.y,PAUSE_RESTART)){tryRestart();return;}S='play';return;}
  if(S==='shop'){for(const b of clickMap)if(inR(p.x,p.y,b)){b.fn();return;}return;}
  for(const b of hudBtns)if(inR(p.x,p.y,b)){b.fn();return;}
  if(p.y<OY)return;
@@ -662,7 +713,7 @@ function onDown(p){
      return;
    }
  }
- for(const st of [SITE[0],SITE[1]])if(st.frozen&&!sel.size&&inR(w.x,w.y,st)){dustControl(st);return;}
+ for(const id of ACTIVE){const st=SITE[id];if(st.frozen&&!sel.size&&inR(w.x,w.y,st)){dustControl(st);return;}}
  if(sel.size)targetAction(w);
 }
 // one tap on a CALTRANS hold sends the nearest clean, fueled water truck to lay dust control
@@ -690,7 +741,7 @@ function onUp(p){
 function targetAction(w){
  const list=[...sel].filter(v=>vehicles.includes(v));
  if(!list.length)return;
- for(const s of [SITE[0],SITE[1]])if(inR(w.x,w.y,s)){dispatch(list,s);return;}
+ for(const id of ACTIVE){const s=SITE[id];if(inR(w.x,w.y,s)){dispatch(list,s);return;}}
  if(inR(w.x,w.y,WASH)){service(list,'wash');sel.clear();return;}
  if(inR(w.x,w.y,FUEL)){service(list,'fuel');sel.clear();return;}
  if(inR(w.x,w.y,QUARRY)){
@@ -708,7 +759,7 @@ cv.addEventListener('pointercancel',()=>{drag=null;});
 /* ---------- loop ---------- */
 function frame(now){
  const d=Math.min(0.05,(now-last)/1000);last=now;
- if(S==='play')update(d);
+ if(S==='play')update(d);else msgT-=d;
  draw();
  requestAnimationFrame(frame);
 }
