@@ -102,9 +102,11 @@ const fmt=t=>{t=Math.max(0,Math.ceil(t));return Math.floor(t/60)+':'+(t%60<10?'0
 
 function say(t,sp){msg=t;msgT=2.5;speaker=sp||speakerFor(t);}
 let parts=[],shakeT=0;
+let lostFlashT=0,lostMsg='';
 function shake(t){shakeT=Math.max(shakeT,t);}
+function drawLostBanner(){if(lostFlashT<=0)return;const f=Math.floor(performance.now()/150)%2;rect(300,110,680,50,f?C.red:C.redD,C.ink,4);txt(lostMsg,640,135,26,'#fff','center');}
 function burstAt(s,col){for(let i=0;i<26;i++){const a=rnd(0,6.28),sp=rnd(90,260);parts.push({x:s.x+s.w/2,y:s.y+s.h/2,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp-60,t:rnd(0.5,0.9),col});}}
-function updateFx(d){for(const p of parts){p.t-=d;p.x+=p.vx*d;p.y+=p.vy*d;p.vy+=260*d;}parts=parts.filter(p=>p.t>0);shakeT=Math.max(0,shakeT-d);}
+function updateFx(d){for(const p of parts){p.t-=d;p.x+=p.vx*d;p.y+=p.vy*d;p.vy+=260*d;}parts=parts.filter(p=>p.t>0);shakeT=Math.max(0,shakeT-d);lostFlashT=Math.max(0,lostFlashT-d);}
 function drawFx(){for(const p of parts){g.globalAlpha=Math.min(1,p.t*2);g.fillStyle=p.col;g.fillRect(p.x-3,p.y-3,6,6);}g.globalAlpha=1;}
 function bubble(text,x,y,burst){bubbles.push({text,x,y,r:Math.min(170,60+text.length*2.5),t:1.6,seed:rnd(1,3),burst:!!burst,idx:Math.floor(Math.random()*BURST.length)});}
 
@@ -136,7 +138,7 @@ function endShift(){
  const st=starsFor(shift.score);
  save.score+=shift.score;save.best=Math.max(save.best||0,shift.score);
  save.day++;persist();
- shift.stars=st;S='shop';sel.clear();drag=null;SFX.ding();say(st>=3?'BILLY: THREE STARS! BEAUTIFUL WORK':st>=1?'BILLY: SOLID SHIFT. TRAIN UP AND GO AGAIN':'BILLY: ROUGH SHIFT. CHECK THE CARDS AND RETRY');
+ shift.stars=st;S='shop';sel.clear();drag=null;SFX.ding();say(st>=3?'BILLY: THREE STARS! BEAUTIFUL WORK':st>=1?'BILLY: SOLID SHIFT. TRAIN UP AND GO AGAIN':'BILLY: ROUGH SHIFT. CHECK THE CARDS AND RETRY');msgT=14;
 }
 
 /* ---------- restart ---------- */
@@ -216,7 +218,7 @@ function dispatch(list,site){
  }
  const key=list.map(v=>v.type).sort().join(',');
  const o=orders.find(o=>o.site===site.id&&o.phase==='wait'&&o.key===key);
- if(!o){say('WRONG LOAD FOR THIS SITE!');SFX.bad();return;}
+ if(!o){const need=orders.find(x=>x.site===site.id&&x.phase==='wait');say(need?'WRONG LOAD: THIS SITE NEEDS '+need.label.replace('RUSH: ',''):'WRONG LOAD FOR THIS SITE!');SFX.bad();return;}
  if(list.some(v=>v.type==='dump'&&v.load!=='aggregate')){say('LOAD 20T AGGREGATE FIRST');SFX.buzz();return;}
  if(sugg&&sugg.o===o&&sugg.age<=6){shift.streak++;say('BILLY: FAST CALL! +1 STREAK');}
  startOrder(o,list,site);
@@ -229,12 +231,12 @@ function completeOrder(o){
    save.cash+=r;shift.score+=r;shift.delivered++;SFX.ding();burstAt(SITE[o.site],C.yellow);
    shift.streak=o.pat>=12?shift.streak+1:0;
    say('+$'+r+' DELIVERED!'+(mult>1?' STREAK x'+mult.toFixed(2):''));
-   const s=SITE[o.site];bubble('+$'+r,s.x+s.w/2,s.y+40+OY);
+   const s=SITE[o.site];bubble('+$'+r,s.x+s.w-70,s.y+s.h-40+OY);
  }
  for(const v of o.vs)startReturn(v);
 }
 function failOrder(o){
- o.phase='gone';shift.score=Math.max(0,shift.score-50);shift.streak=0;shift.lost++;shake(0.35);burstAt(SITE[o.site],C.red);
+ o.phase='gone';shift.score=Math.max(0,shift.score-50);shift.streak=0;shift.lost++;shake(0.35);burstAt(SITE[o.site],C.red);lostFlashT=2.5;lostMsg='ORDER LOST: '+o.label.replace('RUSH: ','');
  const s=SITE[o.site];bubble(pick(CURSES),s.x+s.w/2,s.y+s.h/2+OY,true);
  SFX.bad();say('ORDER LOST: '+o.label);
 }
@@ -243,9 +245,9 @@ function spawnOrder(){
  if(!open.length)return;
  const si=pick(open),c=pick(SITE_POOL[si].cat);
  const key=c.need.slice().sort().join(',');
- if(orders.some(o=>o.site===si&&o.phase==='wait'&&o.key===key))return;
+ if(orders.some(o=>o.site===si&&o.phase!=='gone'&&o.key===key))return;
  const rush=save.day>=2&&Math.random()<0.25;
- orders.push({site:si,need:c.need,key,label:rush?'RUSH: '+c.label:c.label,rush,maxPat:rush?25:40,pat:rush?25:40,phase:'wait',vs:[],t:0});
+ orders.push({site:si,need:c.need,key,label:rush?'RUSH: '+c.label:c.label,rush,maxPat:rush?25:(shift.dayNum<=1?60:40),pat:rush?25:(shift.dayNum<=1?60:40),phase:'wait',vs:[],t:0});
 }
 
 /* ---------- Billy AI (assistant: suggests, never sends) ---------- */
@@ -677,7 +679,7 @@ function drawVehicle(v){
 }
 function drawCard(o,i){
  const s=SITE[o.site],x=s.x+20,y=s.y+40+i*130,w=340,h=116;
- rect(x,y,w,h,'#FFFFFF',C.ink,4);
+ const low=o.phase==='wait'&&o.pat<(o.maxPat||40)*0.25;rect(x,y,w,h,'#FFFFFF',(low&&Math.floor(performance.now()/200)%2)?C.red:C.ink,low?7:4);
  rect(x+10,y+10,w-20,34,C.yellow,C.ink,3);
  txt(o.label,x+w/2,y+27,17,C.ink,'center',false);
  if(o.phase==='wait'){
@@ -829,7 +831,7 @@ function draw(){
  g.clearRect(0,0,W,H);
  drawWorld();
  if(S==='play'||S==='paused')drawHUD();
- if(S==='play'){drawSelectionHint();drawTutorial();}
+ if(S==='play'){drawSelectionHint();drawTutorial();drawLostBanner();}
  for(const b of bubbles)drawBubble(b);
  if(S==='title')drawTitle();
  else if(S==='shop')drawShop();
