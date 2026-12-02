@@ -567,24 +567,3 @@ requestAnimationFrame(t=>{last=t;requestAnimationFrame(frame);});
 </script>
 </body>
 </html>
-<!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>Granite Dispatch Chaos</title></head>
-<body style="background:#1e2229">
-<script>(()=>{
-const A="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/",
-D=s=>{s=s.replace(/\s+/g,"");let o="";for(const c of s){const i=A.indexOf(c);o+=i<0?c:A[(i+48)%64]}return o},
-fail=e=>{document.body.insertAdjacentHTML("beforeend","<pre style='color:#fff;padding:20px'>Game failed to load: "+e+"</pre>")};
-fetch("index2p.b64?v=3").then(r=>{if(!r.ok)throw 0;return r.text()}).then(t=>{
-const doc=new DOMParser().parseFromString(atob(D(t)),"text/html");
-document.head.innerHTML=doc.head.innerHTML;
-document.body.innerHTML=doc.body.innerHTML;
-return Promise.all(["gdc_a.b64?v=3","gdc_b1.b64?v=3","gdc_b2.b64?v=3","gdc_c1.b64?v=3","gdc_c2.b64?v=3"].map(u=>fetch(u).then(r=>{if(!r.ok)throw 0;return r.text()})));
-}).then(ts=>{
-try{
-const j=ts.map((t,i)=>atob(i?D(t):t.replace(/\s+/g,""))).join("");
-if(j.length!==31226||[...j].reduce((a,c)=>((a*33+c.charCodeAt(0))>>>0),5381)!==2363267044)throw new Error("game files corrupted in transit; tell Fo to re-push");
-eval(j);
-}catch(e){fail(e)}
-}).catch(e=>fail(e));
-})()</script>
-</body></html>
