@@ -191,7 +191,7 @@ function startOrder(o,list,site){
  for(const v of vehicles)if(v.state==='enroute'&&v.lane!=null)loads[v.lane]++;
  for(const v of list){
    sel.delete(v);v.order=o;v.state='enroute';v.tt=tt;
-   v.tgt={x:site.x+site.w/2-48,y:site.y+site.h/2-25};
+   v.tgt={x:site.x+site.w/2-48+(list.indexOf(v)-(list.length-1)/2)*70,y:site.y+site.h/2-25};
    const lane=loads.indexOf(Math.min(...loads));loads[lane]++;v.lane=lane;
    setRoute(v,[{x:v.homeX+48,y:v.homeY+25},{x:HWY.x0+30,y:HWY.lanes[lane]},{x:HWY.x1-40,y:HWY.lanes[lane]},{x:v.tgt.x+48,y:v.tgt.y+25}]);
  }
@@ -252,7 +252,7 @@ function spawnOrder(){
 function orderReady(o){
  const cand=vehicles.filter(v=>v.state==='parked'&&!v.dirty&&v.fueled&&!v.stranded&&!v.mistake&&!busy(v)&&!v.order);
  const used=new Set();
- for(const ty of o.need){const v=cand.find(v=>v.type===ty&&!used.has(v));if(!v)return false;used.add(v);}
+ for(const ty of o.need){const v=cand.find(v=>v.type===ty&&!used.has(v)&&(ty!=='dump'||v.load==='aggregate'));if(!v)return false;used.add(v);}
  return true;
 }
 function billyPick(){
@@ -758,10 +758,11 @@ function tutHint(){
  if(save.day>1||shift.dayNum>1||shift.delivered>=2)return null;
  if(sel.size)return null;
  if(vehicles.some(v=>v.state==='enroute'||v.state==='returning'||v.state==='arrived'||v.state==='working'))return shift.delivered===0?'UNITS ARE ON THE HIGHWAY. WAIT FOR THEM TO ARRIVE':null;
+ if(queue.length)return 'WASHING OR FUELING IN PROGRESS. WAIT FOR THE BAY';
  if(vehicles.some(v=>v.state==='parked'&&(v.dirty||!v.fueled)))return 'DIRTY UNITS: TAP A UNIT, THEN TAP WASH OR FUEL';
  return 'TAP A UNIT TO SELECT IT, THEN TAP A JOBSITE TO SEND IT';
 }
-function drawTutorial(){const t=tutHint();if(!t)return;rect(120,H-44,1040,30,'#FFEA00',C.ink,3);txt('TUTORIAL: '+t,640,H-29,16,C.ink,'center',false);}
+function drawTutorial(){const t=tutHint();if(!t)return;rect(392,H-40,476,30,'#FFEA00',C.ink,3);txt('TUTORIAL: '+t,630,H-25,13,C.ink,'center',false);}
 function drawSelectionHint(){
  if(sel.size){txt('SELECTED '+sel.size+' — TAP SITE / WASH / FUEL / QUARRY',640,H-18,16,C.bubble,'center');}
 }
