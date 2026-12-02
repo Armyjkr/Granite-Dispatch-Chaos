@@ -55,6 +55,7 @@ const VT={
  grader:{name:'GRADER',col:'#FFB703',light:true}
 };
 const SLOTS=[{x:40,y:130},{x:40,y:210},{x:40,y:290},{x:40,y:370},{x:210,y:130},{x:210,y:210},{x:210,y:290},{x:210,y:370}];
+const HWY={x0:380,x1:880,lanes:[85,245,405],ret:572};
 const FUEL={x:30,y:20,w:150,h:90}, WASH={x:210,y:20,w:150,h:90}, QUARRY={x:40,y:460,w:280,h:100};
 const SITE={
  0:{id:0,name:'I-80 REPAVING',x:880,y:0,w:380,h:300,frozen:false},
@@ -143,10 +144,14 @@ function service(list,kind){
 /* ---------- dispatch ---------- */
 function startOrder(o,list,site){
  o.phase='travel';o.vs=list;o.site=site.id;
- const tt=3.2*(1-0.15*save.up.turbo)*(ev.grid>0?2:1);
+ const tt=3.2*(1-0.15*save.up.turbo);
+ const loads=[0,0,0];
+ for(const v of vehicles)if(v.state==='enroute'&&v.lane!=null)loads[v.lane]++;
  for(const v of list){
-   sel.delete(v);v.order=o;v.state='enroute';v.tt=tt;v.timer=tt;
+   sel.delete(v);v.order=o;v.state='enroute';v.tt=tt;
    v.tgt={x:site.x+site.w/2-48,y:site.y+site.h/2-25};
+   const lane=loads.indexOf(Math.min(...loads));loads[lane]++;v.lane=lane;
+   setRoute(v,[{x:v.homeX+48,y:v.homeY+25},{x:HWY.x0+30,y:HWY.lanes[lane]},{x:HWY.x1-40,y:HWY.lanes[lane]},{x:v.tgt.x+48,y:v.tgt.y+25}]);
  }
 }
 function dispatch(list,site){
@@ -172,7 +177,7 @@ function completeOrder(o){
    const r=120+40*(shift.dayNum-1)+Math.round(o.pat);
    save.cash+=r;shift.score+=r;SFX.ding();say('+$'+r+' DELIVERED!');
  }
- for(const v of o.vs){v.state='returning';v.timer=v.tt;v.order=null;}
+ for(const v of o.vs)startReturn(v);
 }
 function failOrder(o){
  o.phase='gone';shift.score=Math.max(0,shift.score-50);
@@ -199,7 +204,7 @@ function billyAct(){
    if(!expert()&&Math.random()<0.45){
      const v=list[0];v.mistake=true;v.mt=6;v.mList=list;v.mOrder=o;
      SFX.buzz();say('WRONG GEAR! TAP CORRECT BILLY!');
-     bubble('MY BAD!',v.homeX+60,v.homeY+OY-14);
+     const s=SITE[o.site];bubble('MY BAD!',v.homeX+60,v.homeY+OY-14);
    }else startOrder(o,list,SITE[o.site]);
    return;
  }
@@ -228,7 +233,7 @@ function chaos(){
  if(r<0.34){
    const s=Math.random()<0.5?SITE[0]:SITE[1];
    if(!s.frozen&&orders.some(o=>o.site===s.id&&o.phase==='wait')){
-     s.frozen=true;bubble('CALTRANS INSPECTOR: DUST CONTROL!',s.x+s.w/2,s.y+s.h/2+OY);
+     s.frozen=true;const i=s.id;bubble('CALTRANS INSPECTOR: DUST CONTROL!',s.x+s.w/2,s.y+s.h/2+OY);
      say('CALTRANS INSPECTOR: SEND A WATER TRUCK!');SFX.horn();
    }
  }else if(r<0.67){
@@ -243,8 +248,51 @@ function chaos(){
 function getPos(v){
  if(v.state==='parked')return {x:v.homeX,y:v.homeY};
  if(v.state==='arrived'||v.state==='working')return {x:v.tgt.x,y:v.tgt.y};
- if(v.state==='enroute'){const p=1-Math.max(0,v.timer)/v.tt;return {x:v.homeX+(v.tgt.x-v.homeX)*p,y:v.homeY+(v.tgt.y-v.homeY)*p};}
- const p=Math.max(0,v.timer)/v.tt;return {x:v.homeX+(v.tgt.x-v.homeX)*p,y:v.homeY+(v.tgt.y-v.homeY)*p};
+ const r=routeAt(v,v.s);return {x:r.x,y:r.y};
+}
+/* ---------- highway routing & traffic ---------- */
+function setRoute(v,pts){
+ v.route=pts;v.cum=[0];
+ for(let i=1;i<pts.length;i++)v.cum.push(v.cum[i-1]+Math.hypot(pts[i].x-pts[i-1].x,pts[i].y-pts[i-1].y));
+ v.L=v.cum[v.cum.length-1];v.s=0;v.cur=0;v.base=v.L/v.tt;
+}
+function startReturn(v){
+ v.state='returning';v.order=null;
+ setRoute(v,[{x:v.tgt.x+48,y:v.tgt.y+25},{x:HWY.x1-40,y:HWY.ret},{x:HWY.x0+30,y:HWY.ret},{x:v.homeX+48,y:v.homeY+25}]);
+}
+// position on route; returns top-left of vehicle and the segment index (2 = highway)
+function routeAt(v,s){
+ const c=v.cum;let i=1;while(i<c.length-1&&s>c[i])i++;
+ const a=v.route[i-1],b=v.route[i],span=(c[i]-c[i-1])||1;
+ const t=Math.min(1,Math.max(0,(s-c[i-1])/span));
+ return {x:a.x+(b.x-a.x)*t-48,y:a.y+(b.y-a.y)*t-25,seg:i};
+}
+// moves every travelling unit along its route; units on the highway follow the car ahead
+function driveAll(d){
+ const GAP=70,SLOW=0.3;
+ const mv=vehicles.filter(v=>(v.state==='enroute'||v.state==='returning')&&v.route);
+ for(const v of mv){
+   const r=routeAt(v,v.s);v.px=r.x;v.py=r.y;v.seg=r.seg;
+   v.key=v.state==='returning'?'R':'E'+v.lane;
+ }
+ for(const v of mv){
+   let lim=v.base;
+   if(v.seg===2&&ev.grid>0)lim*=SLOW;
+   let lead=null;
+   for(const u of mv){
+     if(u===v||u.key!==v.key)continue;
+     const ahead=v.key==='R'?u.px<v.px:u.px>v.px;
+     if(ahead&&(!lead||Math.abs(u.px-v.px)<Math.abs(lead.px-v.px)))lead=u;
+   }
+   if(lead){
+     const gap=Math.abs(lead.px-v.px)-96;
+     if(gap<GAP)lim=Math.min(lim,Math.max(0,lead.cur+(gap-GAP*0.5)*3));
+   }
+   v.cur=lim<v.cur?lim:Math.min(lim,v.cur+1.5*v.base*d);
+   v.s+=v.cur*d;
+   if(v.state==='enroute'&&v.s>=v.L){v.s=v.L;v.state='arrived';}
+   else if(v.state==='returning'&&v.s>=v.L){v.state='parked';v.dirty=true;v.fueled=false;v.load=null;v.order=null;v.route=null;}
+ }
 }
 function update(d){
  shift.time-=d;
@@ -259,9 +307,8 @@ function update(d){
    }else if(o.phase==='work'){o.t-=d;if(o.t<=0)completeOrder(o);}
  }
  orders=orders.filter(o=>o.phase!=='gone');
+ driveAll(d);
  for(const v of vehicles){
-   if(v.state==='enroute'){v.timer-=d;if(v.timer<=0){v.timer=0;v.state='arrived';}}
-   else if(v.state==='returning'){v.timer-=d;if(v.timer<=0){v.state='parked';v.dirty=true;v.fueled=false;v.load=null;v.order=null;}}
    if(v.mistake){v.mt-=d;if(v.mt<=0)failMistake(v);}
  }
  processQueue(d);
@@ -300,32 +347,59 @@ function drawYard(){
  g.fillStyle='rgba(255,255,255,.04)';
  for(let y=0;y<660;y+=20)for(let x=(y/20%2)*20;x<380;x+=40)g.fillRect(x,y,20,20);
  rect(4,4,372,652,null,'#9AA3AF',3);
+ // fuel station
  rect(FUEL.x,FUEL.y,FUEL.w,FUEL.h,'#8D99AE',C.ink,4);
  rect(FUEL.x+8,FUEL.y+6,FUEL.w-16,18,C.red,C.ink,3);
  for(let i=0;i<2;i++)rect(FUEL.x+30+i*70,FUEL.y+50,22,30,C.red,C.ink,3);
  txt('FUEL',FUEL.x+FUEL.w/2,FUEL.y+FUEL.h+10,14,'#fff','center');
+ // wash bay
  rect(WASH.x,WASH.y,WASH.w,WASH.h,'#8D99AE',C.ink,4);
  rect(WASH.x+12,WASH.y+36,52,46,'#2B2D42',C.ink,3);
  rect(WASH.x+86,WASH.y+36,52,46,'#2B2D42',C.ink,3);
  txt('WASH BAY',WASH.x+WASH.w/2,WASH.y+WASH.h+10,14,'#fff','center');
+ // parking slots
  for(const s of SLOTS){g.strokeStyle='#FFEA00';g.lineWidth=3;g.strokeRect(s.x-4,s.y-4,104,58);}
+ // quarry
  rect(QUARRY.x,QUARRY.y,QUARRY.w,QUARRY.h,C.mud,C.ink,4);
  for(let i=0;i<7;i++){g.fillStyle='#9A9A9A';g.beginPath();g.arc(QUARRY.x+30+i*38,QUARRY.y+QUARRY.h-26,14+(i%3)*3,0,7);g.fill();}
  txt('QUARRY STOCKPILE',QUARRY.x+QUARRY.w/2,QUARRY.y+16,14,'#fff','center');
+ // dispatch office
  rect(270,580,90,70,'#E9ECEF',C.ink,4);
  txt('DISPATCH',315,600,12,C.ink,'center',false);
  rect(286,612,58,26,'#8ECAE6',C.ink,2);
 }
 function drawHighway(){
- rect(380,0,500,660,C.road);
- rect(380,0,20,660,'#2A9D8F');rect(860,0,20,660,'#2A9D8F');
- g.setLineDash([24,18]);g.lineWidth=4;
- g.strokeStyle=C.bubble;g.beginPath();g.moveTo(630,0);g.lineTo(630,660);g.stroke();
- g.strokeStyle='#E9ECEF';g.beginPath();g.moveTo(520,0);g.lineTo(520,660);g.moveTo(740,0);g.lineTo(740,660);g.stroke();
+ rect(HWY.x0,0,HWY.x1-HWY.x0,660,C.road);
+ // lane dividers (eastbound)
+ g.setLineDash([24,18]);g.lineWidth=4;g.strokeStyle='#E9ECEF';
+ g.beginPath();g.moveTo(HWY.x0,165);g.lineTo(HWY.x1,165);g.moveTo(HWY.x0,325);g.lineTo(HWY.x1,325);g.stroke();
  g.setLineDash([]);
- if(ev.grid>0&&Math.floor(performance.now()/250)%2){
-   for(let i=0;i<6;i++){g.fillStyle=C.red;g.beginPath();g.moveTo(560+i*20,300);g.lineTo(570+i*20,320);g.lineTo(550+i*20,320);g.fill();}
-   txt('GRIDLOCK',630,330,18,C.red,'center');
+ // median and return road
+ rect(HWY.x0,482,HWY.x1-HWY.x0,6,C.bubble);
+ g.fillStyle='rgba(0,0,0,.18)';g.fillRect(HWY.x0,488,HWY.x1-HWY.x0,172);
+ // direction arrows: every eastbound lane points toward the jobsites
+ g.fillStyle='rgba(255,255,255,.2)';
+ for(const ly of HWY.lanes)for(let x=HWY.x0+60;x<HWY.x1-60;x+=120){g.beginPath();g.moveTo(x,ly-9);g.lineTo(x+16,ly);g.lineTo(x,ly+9);g.closePath();g.fill();}
+ g.fillStyle='rgba(255,255,255,.14)';
+ for(let x=HWY.x1-60;x>HWY.x0+60;x-=120){g.beginPath();g.moveTo(x,HWY.ret-9);g.lineTo(x-16,HWY.ret);g.lineTo(x,HWY.ret+9);g.closePath();g.fill();}
+ txt('RETURN ROAD',630,HWY.ret+36,12,'#CBD5E1','center',false);
+ // traffic status board
+ const moving=vehicles.filter(v=>(v.state==='enroute'||v.state==='returning')&&v.seg===2);
+ const jam=moving.filter(v=>v.cur<0.5*v.base);
+ const flash=Math.floor(performance.now()/250)%2;
+ if(ev.grid>0){
+   if(flash)txt('GRIDLOCK! TRAFFIC STOPPED',630,14,16,C.red,'center');
+ }else if(jam.length){
+   txt('TRAFFIC SLOWED: '+jam.length+' UNIT(S)',630,14,14,C.orange,'center');
+ }else txt('TRAFFIC FLOWING',630,14,14,C.green,'center');
+ // slowdowns: brake lights at the back of each queue
+ const LANEY={E0:HWY.lanes[0],E1:HWY.lanes[1],E2:HWY.lanes[2],R:HWY.ret};
+ for(const k in LANEY){
+   const grp=jam.filter(v=>v.key===k);
+   if(!grp.length)continue;
+   const rear=grp.reduce((a,b)=>b.px<a.px?b:a);
+   g.fillStyle=C.red;g.fillRect(rear.px-4,rear.py+6,4,6);g.fillRect(rear.px-4,rear.py+34,4,6);
+   txt('SLOW',rear.px-10,LANEY[k]-30,12,C.red,'right',false);
  }
 }
 function drawSites(){
@@ -349,7 +423,6 @@ function drawSites(){
    }
  }
 }
-
 const SPR_SRC={excavator:[23,29,174,141],dozer:[392,26,162,148],lowboy:[934,190,250,185],dump:[26,395,212,193],water:[612,440,223,148],grader:[586,600,265,159]};
 const SPR_IMG=new Image();let SPR_OK=false;
 SPR_IMG.onload=()=>{SPR_OK=true;};
@@ -422,7 +495,6 @@ function drawWorld(){
  if(drag&&drag.moved){g.globalAlpha=0.6;g.strokeStyle=C.bubble;g.lineWidth=3;g.strokeRect(drag.x-48,drag.y-25,96,50);g.globalAlpha=1;}
  g.restore();
 }
-
 function drawHUD(){
  rect(0,0,W,OY,C.road,C.ink,4);
  txt('DAY '+shift.dayNum,20,30,22,C.yellow);
@@ -504,6 +576,7 @@ function drawPaused(){
  txt('PAUSED',W/2,H/2-20,56,C.yellow,'center');
  txt('TAP TO RESUME',W/2,H/2+40,22,'#fff','center');
 }
+
 function draw(){
  g.clearRect(0,0,W,H);
  drawWorld();
