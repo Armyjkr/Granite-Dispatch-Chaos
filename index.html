@@ -533,7 +533,7 @@ function drawSites(){
    if(s.frozen){
      rect(s.x,s.y,s.w,s.h,'rgba(0,0,0,.35)',null);
      txt('CALTRANS HOLD',s.x+s.w/2,s.y+s.h-46,18,C.red,'center');
-     txt('TAP HERE: SEND WATER TRUCK',s.x+s.w/2,s.y+s.h-22,14,C.yellow,'center');
+     txt(waterReadyHint(),s.x+s.w/2,s.y+s.h-22,14,C.yellow,'center');
    }
  }
 }
@@ -650,6 +650,7 @@ function drawVehicle(v){
    g.imageSmoothingEnabled=true;
    g.drawImage(SPR_CANVAS,s[0],s[1],s[2],s[3],dx,dy,dw,dh);
    g.imageSmoothingEnabled=false;
+   if(v.type==='dump'&&v.load==='aggregate'){g.fillStyle='#8E8E8E';for(let i=0;i<7;i++){g.beginPath();g.arc(dx+dw*0.3+i*dw*0.08,dy+dh*0.28,dh*0.13,Math.PI,2*Math.PI);g.fill();}}
    if(v.dirty){g.fillStyle='rgba(127,85,57,.35)';g.fillRect(dx,dy,dw,dh);}
  }else{
    g.fillStyle=def.col;g.fillRect(x,y+6,w-20,h-18);
@@ -662,13 +663,14 @@ function drawVehicle(v){
    g.strokeStyle=C.ink;g.lineWidth=3;g.strokeRect(x,y+6,w-20,h-18);
    txt(def.name,x+(w-20)/2,y+h/2,10,def.light?C.ink:'#fff','center',false);
  }
+ if(v.state==='parked'&&!queue.find(q=>q.v===v)&&(v.dirty||!v.fueled)){rect(x+w-34,y-16,40,16,v.dirty?'#2A9D8F':C.orange,C.ink,2);txt(v.dirty?'WASH':'FUEL',x+w-14,y-8,10,'#fff','center');}
  if(sugg&&sugg.list.includes(v)&&Math.floor(performance.now()/300)%2){g.strokeStyle=C.bubble;g.lineWidth=4;g.strokeRect(x-8,y-6,w+16,h+12);txt('BILLY',x+w/2,y-22,11,C.bubble,'center');}
  if(sel.has(v)){g.setLineDash([6,4]);g.strokeStyle=C.bubble;g.lineWidth=3;g.strokeRect(x-6,y-4,w+12,h+8);g.setLineDash([]);}
- if(v.mistake&&flash){g.strokeStyle=C.red;g.lineWidth=5;g.strokeRect(x-4,y+2,w-12,h-6);txt('WRONG GEAR!',x+w/2,y-10,13,C.red,'center');}
+ if(v.mistake&&flash){g.strokeStyle=C.red;g.lineWidth=5;g.strokeRect(x-4,y+2,w-12,h-6);txt('WRONG GEAR!',x+w/2,y-10,16,C.red,'center');}
  if(v.stranded){
    g.fillStyle='rgba(200,200,200,.85)';
    [[x+20,y-8,8],[x+34,y-16,10],[x+52,y-10,7]].forEach(([a,b,r])=>{g.beginPath();g.arc(a,b,r,0,7);g.fill();});
-   if(flash)txt('BLOWOUT! TAP',x+w/2,y+h+12,12,C.red,'center');
+   if(flash){rect(x-4,y+h+2,w+8,20,'#FFEA00',C.ink,2);txt('BLOWOUT! TAP',x+w/2,y+h+12,15,C.red,'center');}
  }
  const q=queue.find(q=>q.v===v);
  if(q)txt(q.kind==='wash'?'WASHING':'FUELING',x+w/2,y+h+12,11,C.bubble,'center');
@@ -710,7 +712,8 @@ function drawWorld(){
  g.save();g.translate(0,OY);if(shakeT>0)g.translate(rnd(-6,6)*shakeT,rnd(-6,6)*shakeT);
  drawYard();drawHighway();drawSites();
  for(const id of ACTIVE)orders.filter(o=>o.site===id&&o.phase!=='gone').forEach((o,i)=>drawCard(o,i));
- for(const v of vehicles)drawVehicle(v);
+ for(const v of vehicles)if(v.state==='parked')drawVehicle(v);
+ for(const v of vehicles)if(v.state!=='parked')drawVehicle(v);
  drawFx();
  if(drag&&drag.moved){g.globalAlpha=0.6;g.strokeStyle=C.bubble;g.lineWidth=3;g.strokeRect(drag.x-48,drag.y-25,96,50);g.globalAlpha=1;}
  g.restore();
@@ -729,7 +732,7 @@ function drawHUD(){
  rect(850,26,150,12,'#111');
  rect(850,26,150*save.xp/100,12,expert()?C.bubble:C.orange);
  if(plans.length)txt('PLANNED RUNS: '+plans.length,140,48,12,C.bubble,'left');
- if(starsFor(shift.score)<3)txt('NEXT STAR AT '+[600,1200,1800][starsFor(shift.score)],20,48,12,'#fff','left');
+ if(starsFor(shift.score)<3)txt('NEXT STAR AT '+[600,1200,1800][starsFor(shift.score)],20,50,15,C.yellow,'left');
  if(shift.streak>=2)txt('STREAK x'+(1+Math.min(1.5,shift.streak*0.25)).toFixed(2),640,48,12,C.bubble,'center');
  const mistake=vehicles.some(v=>v.mistake);
  const cb={x:1020,y:2,w:120,h:56,fn:()=>{const m=vehicles.find(v=>v.mistake);if(m)correctVehicle(m);}};
@@ -751,6 +754,14 @@ function drawHUD(){
    txt(msg,bx+pw+tw/2,sp?111:88,20,C.redD,'center',false);
  }
 }
+function tutHint(){
+ if(save.day>1||shift.dayNum>1||shift.delivered>=2)return null;
+ if(sel.size)return null;
+ if(vehicles.some(v=>v.state==='enroute'||v.state==='returning'||v.state==='arrived'||v.state==='working'))return shift.delivered===0?'UNITS ARE ON THE HIGHWAY. WAIT FOR THEM TO ARRIVE':null;
+ if(vehicles.some(v=>v.state==='parked'&&(v.dirty||!v.fueled)))return 'DIRTY UNITS: TAP A UNIT, THEN TAP WASH OR FUEL';
+ return 'TAP A UNIT TO SELECT IT, THEN TAP A JOBSITE TO SEND IT';
+}
+function drawTutorial(){const t=tutHint();if(!t)return;rect(120,H-44,1040,30,'#FFEA00',C.ink,3);txt('TUTORIAL: '+t,640,H-29,16,C.ink,'center',false);}
 function drawSelectionHint(){
  if(sel.size){txt('SELECTED '+sel.size+' — TAP SITE / WASH / FUEL / QUARRY',640,H-18,16,C.bubble,'center');}
 }
@@ -817,7 +828,7 @@ function draw(){
  g.clearRect(0,0,W,H);
  drawWorld();
  if(S==='play'||S==='paused')drawHUD();
- if(S==='play')drawSelectionHint();
+ if(S==='play'){drawSelectionHint();drawTutorial();}
  for(const b of bubbles)drawBubble(b);
  if(S==='title')drawTitle();
  else if(S==='shop')drawShop();
@@ -846,6 +857,7 @@ function onDown(p){
  if(sel.size)targetAction(w);
 }
 // one tap on a CALTRANS hold sends the nearest clean, fueled water truck to lay dust control
+function waterReadyHint(){const w=vehicles.find(v=>v.type==='water');if(!w)return'TAP HERE: SEND WATER TRUCK';if(w.dirty||!w.fueled)return'WATER TRUCK NEEDS WASH & FUEL FIRST';if(w.state!=='parked')return'WATER TRUCK IS OUT ON A JOB';return'TAP HERE: SEND WATER TRUCK';}
 function dustControl(site){
  const t=vehicles.find(v=>v.type==='water'&&v.state==='parked'&&!v.dirty&&v.fueled&&!v.stranded&&!v.mistake&&!busy(v));
  if(!t){
