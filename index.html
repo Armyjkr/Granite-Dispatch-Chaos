@@ -101,6 +101,11 @@ const starsFor=s=>s>=1800?3:s>=1200?2:s>=600?1:0;
 const fmt=t=>{t=Math.max(0,Math.ceil(t));return Math.floor(t/60)+':'+(t%60<10?'0':'')+(t%60);};
 
 function say(t,sp){msg=t;msgT=2.5;speaker=sp||speakerFor(t);}
+let parts=[],shakeT=0;
+function shake(t){shakeT=Math.max(shakeT,t);}
+function burstAt(s,col){for(let i=0;i<26;i++){const a=rnd(0,6.28),sp=rnd(90,260);parts.push({x:s.x+s.w/2,y:s.y+s.h/2,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp-60,t:rnd(0.5,0.9),col});}}
+function updateFx(d){for(const p of parts){p.t-=d;p.x+=p.vx*d;p.y+=p.vy*d;p.vy+=260*d;}parts=parts.filter(p=>p.t>0);shakeT=Math.max(0,shakeT-d);}
+function drawFx(){for(const p of parts){g.globalAlpha=Math.min(1,p.t*2);g.fillStyle=p.col;g.fillRect(p.x-3,p.y-3,6,6);}g.globalAlpha=1;}
 function bubble(text,x,y,burst){bubbles.push({text,x,y,r:Math.min(170,60+text.length*2.5),t:1.6,seed:rnd(1,3),burst:!!burst,idx:Math.floor(Math.random()*BURST.length)});}
 
 class Vehicle{
@@ -116,7 +121,7 @@ class Vehicle{
 }
 
 function resetShift(){
- shift={time:150,score:0,dayNum:save.day,stars:0,streak:0};
+ shift={time:150,score:0,dayNum:save.day,stars:0,streak:0,delivered:0,lost:0};
  orders=[];bubbles=[];queue=[];sel=new Set();drag=null;plans=[];sugg=null;
  vehicles=Object.keys(VT).map((k,i)=>new Vehicle(k,i));
  billy={t:2};
@@ -131,7 +136,7 @@ function endShift(){
  const st=starsFor(shift.score);
  save.score+=shift.score;save.best=Math.max(save.best||0,shift.score);
  save.day++;persist();
- shift.stars=st;S='shop';sel.clear();drag=null;SFX.ding();
+ shift.stars=st;S='shop';sel.clear();drag=null;SFX.ding();say(st>=3?'BILLY: THREE STARS! BEAUTIFUL WORK':st>=1?'BILLY: SOLID SHIFT. TRAIN UP AND GO AGAIN':'BILLY: ROUGH SHIFT. CHECK THE CARDS AND RETRY');
 }
 
 /* ---------- restart ---------- */
@@ -221,7 +226,7 @@ function completeOrder(o){
  if(!o.free){
    const mult=1+Math.min(1.5,shift.streak*0.25);
    const r=Math.round((120+40*(shift.dayNum-1)+Math.round(o.pat))*(o.rush?1.5:1)*mult);
-   save.cash+=r;shift.score+=r;SFX.ding();
+   save.cash+=r;shift.score+=r;shift.delivered++;SFX.ding();burstAt(SITE[o.site],C.yellow);
    shift.streak=o.pat>=12?shift.streak+1:0;
    say('+$'+r+' DELIVERED!'+(mult>1?' STREAK x'+mult.toFixed(2):''));
    const s=SITE[o.site];bubble('+$'+r,s.x+s.w/2,s.y+40+OY);
@@ -229,7 +234,7 @@ function completeOrder(o){
  for(const v of o.vs)startReturn(v);
 }
 function failOrder(o){
- o.phase='gone';shift.score=Math.max(0,shift.score-50);shift.streak=0;
+ o.phase='gone';shift.score=Math.max(0,shift.score-50);shift.streak=0;shift.lost++;shake(0.35);burstAt(SITE[o.site],C.red);
  const s=SITE[o.site];bubble(pick(CURSES),s.x+s.w/2,s.y+s.h/2+OY,true);
  SFX.bad();say('ORDER LOST: '+o.label);
 }
@@ -244,6 +249,12 @@ function spawnOrder(){
 }
 
 /* ---------- Billy AI (assistant: suggests, never sends) ---------- */
+function orderReady(o){
+ const cand=vehicles.filter(v=>v.state==='parked'&&!v.dirty&&v.fueled&&!v.stranded&&!v.mistake&&!busy(v)&&!v.order);
+ const used=new Set();
+ for(const ty of o.need){const v=cand.find(v=>v.type===ty&&!used.has(v));if(!v)return false;used.add(v);}
+ return true;
+}
 function billyPick(){
  const cand=vehicles.filter(v=>v.state==='parked'&&!v.dirty&&v.fueled&&!v.stranded&&!v.mistake&&!busy(v)&&!v.order);
  for(const o of orders.filter(o=>o.phase==='wait'&&!SITE[o.site].frozen)){
@@ -386,6 +397,7 @@ function update(d){
    say('PLANNED RUN LAUNCHED');startOrder(o,p.list,p.site);
  }
  billy.t-=d;if(billy.t<=0){billy.t=expert()?3:5;billyAct();}
+ updateFx(d);
  for(const b of bubbles)b.t-=d;
  bubbles=bubbles.filter(b=>b.t>0);
  msgT-=d;
@@ -515,6 +527,7 @@ function drawSites(){
  for(const id of ACTIVE){
    const s=SITE[id];
    rect(s.x,s.y,s.w,s.h,SITE_POOL[id].col,C.ink,4);
+   if(sel.size&&Math.floor(performance.now()/350)%2)rect(s.x+2,s.y+2,s.w-4,s.h-4,null,C.bubble,4);
    siteArt(s);
    txt(s.name,s.x+s.w/2,s.y+18,22,C.yellow,'center');
    if(s.frozen){
@@ -671,7 +684,7 @@ function drawCard(o,i){
    rect(x+52,y+h-34,w-70,16,'#1E2229');
    rect(x+52,y+h-34,(w-70)*pct,16,col);
    g.fillStyle=C.yellow;g.beginPath();g.arc(x+26,y+h-26,12,0,7);g.fill();g.strokeStyle=C.ink;g.lineWidth=3;g.stroke();
-   txt(s.frozen?'ON HOLD (CALTRANS)':(sugg&&sugg.o===o?'BILLY: TAP UNITS, THEN SITE':'WAITING FOR UNITS'),x+w/2,y+h-52,14,s.frozen?C.red:C.ink,'center',false);
+   txt(s.frozen?'ON HOLD (CALTRANS)':(sugg&&sugg.o===o?'BILLY: TAP UNITS, THEN SITE':(orderReady(o)?'READY: TAP UNITS, THEN SITE':'WAITING FOR UNITS')),x+w/2,y+h-52,14,s.frozen?C.red:C.ink,'center',false);
  }else if(o.phase==='travel'){
    txt('EN ROUTE',x+w/2,y+h-40,16,C.ink,'center',false);
  }else{
@@ -694,10 +707,11 @@ function drawBubble(b){
 }
 function drawWorld(){
  g.fillStyle=C.asphalt;g.fillRect(0,0,W,H);
- g.save();g.translate(0,OY);
+ g.save();g.translate(0,OY);if(shakeT>0)g.translate(rnd(-6,6)*shakeT,rnd(-6,6)*shakeT);
  drawYard();drawHighway();drawSites();
  for(const id of ACTIVE)orders.filter(o=>o.site===id&&o.phase!=='gone').forEach((o,i)=>drawCard(o,i));
  for(const v of vehicles)drawVehicle(v);
+ drawFx();
  if(drag&&drag.moved){g.globalAlpha=0.6;g.strokeStyle=C.bubble;g.lineWidth=3;g.strokeRect(drag.x-48,drag.y-25,96,50);g.globalAlpha=1;}
  g.restore();
 }
@@ -715,6 +729,7 @@ function drawHUD(){
  rect(850,26,150,12,'#111');
  rect(850,26,150*save.xp/100,12,expert()?C.bubble:C.orange);
  if(plans.length)txt('PLANNED RUNS: '+plans.length,140,48,12,C.bubble,'left');
+ if(starsFor(shift.score)<3)txt('NEXT STAR AT '+[600,1200,1800][starsFor(shift.score)],20,48,12,'#fff','left');
  if(shift.streak>=2)txt('STREAK x'+(1+Math.min(1.5,shift.streak*0.25)).toFixed(2),640,48,12,C.bubble,'center');
  const mistake=vehicles.some(v=>v.mistake);
  const cb={x:1020,y:2,w:120,h:56,fn:()=>{const m=vehicles.find(v=>v.mistake);if(m)correctVehicle(m);}};
@@ -761,7 +776,7 @@ function drawShop(){
  g.fillStyle='rgba(17,17,17,.86)';g.fillRect(0,0,W,H);
  txt('DAY '+shift.dayNum+' COMPLETE',W/2,60,46,C.yellow,'center');
  for(let i=0;i<3;i++)star(W/2-40+i*40,115,16,i<shift.stars);
- txt('SHIFT SCORE '+shift.score+'   BEST '+(save.best||0),W/2,155,22,'#fff','center');
+ txt('SHIFT SCORE '+shift.score+'   DELIVERED '+shift.delivered+'   LOST '+shift.lost,W/2,155,22,'#fff','center');
  txt('CASH $'+save.cash,W/2,188,24,C.bubble,'center');
  ['pumps','wash','turbo','coffee','crew','traffic','training'].forEach((k,i)=>{
    const U=UPG[k],L=lvl(k),can=canBuy(k),x=W/2-330,y=208+i*54;
