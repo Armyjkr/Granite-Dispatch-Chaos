@@ -465,7 +465,7 @@ SPR_IMG.onload=()=>{
    const c=document.createElement('canvas');c.width=SPR_IMG.naturalWidth;c.height=SPR_IMG.naturalHeight;
    const x=c.getContext('2d');x.drawImage(SPR_IMG,0,0);
    const im=x.getImageData(0,0,c.width,c.height),d=im.data,iw=c.width,ih=c.height;
-   const light=p=>{const r=d[p*4],gg=d[p*4+1],bb=d[p*4+2];const lo=Math.min(r,gg,bb),hi=Math.max(r,gg,bb);return lo>=170&&hi-lo<=40;};
+   const light=p=>{const r=d[p*4],gg=d[p*4+1],bb=d[p*4+2];const lo=Math.min(r,gg,bb),hi=Math.max(r,gg,bb);return lo>=130&&hi-lo<=40;};
    const seen=new Uint8Array(iw*ih),q=[];
    const push=p=>{if(!seen[p]&&light(p)){seen[p]=1;q.push(p);}};
    for(let xx=0;xx<iw;xx++){push(xx);push((ih-1)*iw+xx);}
