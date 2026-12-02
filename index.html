@@ -413,21 +413,43 @@ function drawYard(){
  g.fillStyle='rgba(255,255,255,.04)';
  for(let y=0;y<660;y+=20)for(let x=(y/20%2)*20;x<380;x+=40)g.fillRect(x,y,20,20);
  rect(4,4,372,652,null,'#9AA3AF',3);
- // fuel station
- rect(FUEL.x,FUEL.y,FUEL.w,FUEL.h,'#8D99AE',C.ink,4);
- rect(FUEL.x+8,FUEL.y+6,FUEL.w-16,18,C.red,C.ink,3);
- for(let i=0;i<2;i++)rect(FUEL.x+30+i*70,FUEL.y+50,22,30,C.red,C.ink,3);
+ // fuel station: two pump islands under a striped canopy
+ rect(FUEL.x,FUEL.y,FUEL.w,FUEL.h,'#D8DEE9',C.ink,4);
+ g.fillStyle='#9AA3AF';g.fillRect(FUEL.x+10,FUEL.y+FUEL.h-16,FUEL.w-20,10);
+ for(let i=0;i<10;i++){g.fillStyle=i%2?'#E63946':'#F1FAEE';g.fillRect(FUEL.x+4+i*14,FUEL.y+4,14,18);}
+ g.strokeStyle=C.ink;g.lineWidth=3;g.strokeRect(FUEL.x+4,FUEL.y+4,FUEL.w-8,18);
+ for(const px of [FUEL.x+22,FUEL.x+100]){
+   rect(px,FUEL.y+30,28,40,'#4A5568',C.ink,3);
+   rect(px+6,FUEL.y+36,16,10,'#8ECAE6',C.ink,2);
+   g.strokeStyle=C.ink;g.lineWidth=3;g.beginPath();g.moveTo(px+28,FUEL.y+48);g.quadraticCurveTo(px+42,FUEL.y+62,px+34,FUEL.y+74);g.stroke();
+ }
  txt('FUEL',FUEL.x+FUEL.w/2,FUEL.y+FUEL.h+10,14,'#fff','center');
- // wash bay
+ // wash bay: building with two drive-through bays, brushes and spray
  rect(WASH.x,WASH.y,WASH.w,WASH.h,'#8D99AE',C.ink,4);
- rect(WASH.x+12,WASH.y+36,52,46,'#2B2D42',C.ink,3);
- rect(WASH.x+86,WASH.y+36,52,46,'#2B2D42',C.ink,3);
+ rect(WASH.x+6,WASH.y+6,WASH.w-12,12,'#2A9D8F',C.ink,2);
+ for(const bx of [WASH.x+10,WASH.x+84]){
+   rect(bx,WASH.y+24,56,64,'#1B2A3A',C.ink,3);
+   g.fillStyle='#F4A261';g.beginPath();g.ellipse(bx+28,WASH.y+44,10,16,0,0,7);g.fill();
+   g.strokeStyle=C.ink;g.lineWidth=2;g.stroke();
+   g.fillStyle='rgba(142,202,230,.85)';
+   for(let k=0;k<6;k++){g.fillRect(bx+6+k*8,WASH.y+62+(k%2)*8,4,4);}
+ }
  txt('WASH BAY',WASH.x+WASH.w/2,WASH.y+WASH.h+10,14,'#fff','center');
  // parking slots
  for(const s of SLOTS){g.strokeStyle='#FFEA00';g.lineWidth=3;g.strokeRect(s.x-4,s.y-4,104,58);}
  // quarry
+ // quarry: cut bank, gravel stockpiles and a loader track
  rect(QUARRY.x,QUARRY.y,QUARRY.w,QUARRY.h,C.mud,C.ink,4);
- for(let i=0;i<7;i++){g.fillStyle='#9A9A9A';g.beginPath();g.arc(QUARRY.x+30+i*38,QUARRY.y+QUARRY.h-26,14+(i%3)*3,0,7);g.fill();}
+ g.fillStyle='#5E3B25';g.fillRect(QUARRY.x+6,QUARRY.y+6,QUARRY.w-12,16);
+ g.strokeStyle='#3E2718';g.lineWidth=2;
+ for(let k=0;k<4;k++){g.beginPath();g.moveTo(QUARRY.x+20+k*66,QUARRY.y+6);g.lineTo(QUARRY.x+12+k*66,QUARRY.y+22);g.stroke();}
+ const piles=[[QUARRY.x+58,QUARRY.y+80,50],[QUARRY.x+150,QUARRY.y+84,56],[QUARRY.x+230,QUARRY.y+78,44]];
+ for(const [cx,cy,r] of piles){
+   g.fillStyle='#8E8E8E';g.beginPath();g.ellipse(cx,cy,r,r*0.55,0,Math.PI,2*Math.PI);g.fill();
+   g.strokeStyle=C.ink;g.lineWidth=2;g.stroke();
+   for(let k=0;k<9;k++){const a=Math.PI+(k/8)*Math.PI;const rr=r*(0.35+((k*37)%5)/10);g.fillStyle=['#B5B5B5','#6E6E6E','#A3A3A3'][k%3];g.beginPath();g.arc(cx+Math.cos(a)*rr*0.8,cy+Math.sin(a)*rr*0.45-6,3+(k%3),0,7);g.fill();}
+ }
+ g.fillStyle=C.ink;g.fillRect(QUARRY.x+10,QUARRY.y+QUARRY.h-10,QUARRY.w-20,6);
  txt('QUARRY STOCKPILE',QUARRY.x+QUARRY.w/2,QUARRY.y+16,14,'#fff','center');
  // dispatch office
  rect(270,580,90,70,'#E9ECEF',C.ink,4);
