@@ -41,8 +41,8 @@ const SFX={
 
 /* ---------- persistence ---------- */
 const KEY='gdc_save_v1';
-const save={cash:0,score:0,best:0,day:1,xp:0,up:{pumps:0,wash:0,turbo:0,coffee:0}};
-try{const s=JSON.parse(localStorage.getItem(KEY)||'{}');Object.assign(save,s);save.up=Object.assign({pumps:0,wash:0,turbo:0,coffee:0},s.up||{});}catch(e){}
+const save={cash:0,score:0,best:0,day:1,xp:0,up:{pumps:0,wash:0,turbo:0,coffee:0,crew:0,traffic:0}};
+try{const s=JSON.parse(localStorage.getItem(KEY)||'{}');Object.assign(save,s);save.up=Object.assign({pumps:0,wash:0,turbo:0,coffee:0,crew:0,traffic:0},s.up||{});}catch(e){}
 function persist(){try{localStorage.setItem(KEY,JSON.stringify(save));}catch(e){}}
 
 /* ---------- data ---------- */
@@ -62,22 +62,25 @@ const SITE={
  1:{id:1,name:'BRIDGE BUILD',x:880,y:310,w:380,h:350,frozen:false}
 };
 const CATALOG={
- 0:[{need:['lowboy','excavator'],label:'LOWBOY + EXCAVATOR'},{need:['water','grader'],label:'WATER TRUCK + GRADER'}],
- 1:[{need:['lowboy','dozer'],label:'LOWBOY + DOZER'},{need:['dump'],label:'BELLY DUMP + 20T AGGREGATE'}]
+ 0:[{need:['lowboy','excavator'],label:'LOWBOY + EXCAVATOR'},{need:['water','grader'],label:'WATER TRUCK + GRADER'},{need:['dozer','dump'],label:'DOZER + BELLY DUMP'}],
+ 1:[{need:['lowboy','dozer'],label:'LOWBOY + DOZER'},{need:['dump'],label:'BELLY DUMP + 20T AGGREGATE'},{need:['grader','water'],label:'GRADER + WATER TRUCK'},{need:['excavator','dump'],label:'EXCAVATOR + BELLY DUMP'}]
 };
 const UPG={
  pumps:{name:'FASTER FUEL PUMPS',max:2,desc:'2nd fuel bay at lv1, faster fueling at lv2',cost:l=>150*(l+1)},
  wash:{name:'DOUBLE WASH BAY',max:1,desc:'Second wash bay',cost:()=>200},
  turbo:{name:'TURBO DIESEL ENGINES',max:3,desc:'Faster road speed to job sites',cost:l=>180*(l+1)},
  coffee:{name:'FOREMAN COFFEE',max:3,desc:'Slower patience decay on job cards',cost:l=>120*(l+1)},
+ crew:{name:'FOREMAN AUTO-CREW',max:1,desc:'Returning units are washed automatically (you still fuel)',cost:()=>260},
+ traffic:{name:'TRAFFIC CONTROL',max:1,desc:'Gridlock lasts 8 sec and slows traffic less',cost:()=>220},
  training:{name:'BILLY TRAINING SESSION',max:99,desc:'+25% Billy training XP (max 100%)',cost:()=>100}
 };
 
 /* ---------- state ---------- */
 let S='title',shift,orders=[],vehicles=[],queue=[],bubbles=[],sel=new Set(),drag=null,msg='',msgT=0,billy,ev,spawnT,clickMap=[],hudBtns=[],last=performance.now();
+let plans=[],sugg=null; // planned runs waiting on units; Billy's current suggestion
 
 const lvl=k=>k==='training'?save.xp:save.up[k];
-const canBuy=k=>k==='pumps'?save.up.pumps<2:k==='wash'?save.up.wash<1:k==='turbo'?save.up.turbo<3:k==='coffee'?save.up.coffee<3:save.xp<100;
+const canBuy=k=>k==='pumps'?save.up.pumps<2:k==='wash'?save.up.wash<1:k==='turbo'?save.up.turbo<3:k==='coffee'?save.up.coffee<3:k==='crew'?save.up.crew<1:k==='traffic'?save.up.traffic<1:save.xp<100;
 const expert=()=>save.xp>=100;
 const coffeeMul=()=>1-0.15*save.up.coffee;
 const fuelT=()=>Math.max(1,2-0.5*save.up.pumps);
@@ -100,8 +103,8 @@ class Vehicle{
 }
 
 function resetShift(){
- shift={time:150,score:0,dayNum:save.day,stars:0};
- orders=[];bubbles=[];queue=[];sel=new Set();drag=null;
+ shift={time:150,score:0,dayNum:save.day,stars:0,streak:0};
+ orders=[];bubbles=[];queue=[];sel=new Set();drag=null;plans=[];sugg=null;
  vehicles=Object.keys(VT).map((k,i)=>new Vehicle(k,i));
  billy={t:2};
  ev={next:rnd(14,20),grid:0};
@@ -144,7 +147,7 @@ function service(list,kind){
 /* ---------- dispatch ---------- */
 function startOrder(o,list,site){
  o.phase='travel';o.vs=list;o.site=site.id;
- const tt=3.2*(1-0.15*save.up.turbo);
+ const tt=2.8*(1-0.15*save.up.turbo);
  const loads=[0,0,0];
  for(const v of vehicles)if(v.state==='enroute'&&v.lane!=null)loads[v.lane]++;
  for(const v of list){
@@ -157,7 +160,14 @@ function startOrder(o,list,site){
 function dispatch(list,site){
  if(!list.length)return;
  const ok=list.every(v=>v.state==='parked'&&!v.dirty&&v.fueled&&!v.stranded&&!v.mistake&&!busy(v));
- if(!ok){say('NOT READY: WASH, FUEL OR REPAIR FIRST');SFX.buzz();return;}
+ if(!ok){
+   const canPlan=list.every(v=>v.state==='parked'&&!v.stranded&&!v.mistake&&!busy(v));
+   if(canPlan){
+     plans.push({list:[...list],site,age:0});list.forEach(v=>sel.delete(v));
+     say('PLANNED: RUN LAUNCHES WHEN UNITS ARE CLEAN & FUELED');SFX.ding();return;
+   }
+   say('NOT READY: REPAIR FIRST');SFX.buzz();return;
+ }
  if(site.frozen){
    if(list.length===1&&list[0].type==='water'){
      site.frozen=false;SFX.horn();say('DUST CONTROL ON!');
@@ -168,19 +178,24 @@ function dispatch(list,site){
  const key=list.map(v=>v.type).sort().join(',');
  const o=orders.find(o=>o.site===site.id&&o.phase==='wait'&&o.key===key);
  if(!o){say('WRONG LOAD FOR THIS SITE!');SFX.bad();return;}
- if(key==='dump'&&list[0].load!=='aggregate'){say('LOAD 20T AGGREGATE FIRST');SFX.buzz();return;}
+ if(list.some(v=>v.type==='dump'&&v.load!=='aggregate')){say('LOAD 20T AGGREGATE FIRST');SFX.buzz();return;}
+ if(sugg&&sugg.o===o&&sugg.age<=6){shift.streak++;say('BILLY: FAST CALL! +1 STREAK');}
  startOrder(o,list,site);
 }
 function completeOrder(o){
  o.phase='gone';
  if(!o.free){
-   const r=120+40*(shift.dayNum-1)+Math.round(o.pat);
-   save.cash+=r;shift.score+=r;SFX.ding();say('+$'+r+' DELIVERED!');
+   const mult=1+Math.min(1.5,shift.streak*0.25);
+   const r=Math.round((120+40*(shift.dayNum-1)+Math.round(o.pat))*(o.rush?1.5:1)*mult);
+   save.cash+=r;shift.score+=r;SFX.ding();
+   shift.streak=o.pat>=12?shift.streak+1:0;
+   say('+$'+r+' DELIVERED!'+(mult>1?' STREAK x'+mult.toFixed(2):''));
+   const s=SITE[o.site];bubble('+$'+r,s.x+s.w/2,s.y+40+OY);
  }
  for(const v of o.vs)startReturn(v);
 }
 function failOrder(o){
- o.phase='gone';shift.score=Math.max(0,shift.score-50);
+ o.phase='gone';shift.score=Math.max(0,shift.score-50);shift.streak=0;
  const s=SITE[o.site];bubble(pick(CURSES),s.x+s.w/2,s.y+s.h/2+OY);
  SFX.bad();say('ORDER LOST: '+o.label);
 }
@@ -190,24 +205,29 @@ function spawnOrder(){
  const si=pick(open),c=pick(CATALOG[si]);
  const key=c.need.slice().sort().join(',');
  if(orders.some(o=>o.site===si&&o.phase==='wait'&&o.key===key))return;
- orders.push({site:si,need:c.need,key,label:c.label,pat:40,phase:'wait',vs:[],t:0});
+ const rush=save.day>=2&&Math.random()<0.25;
+ orders.push({site:si,need:c.need,key,label:rush?'RUSH: '+c.label:c.label,rush,maxPat:rush?25:40,pat:rush?25:40,phase:'wait',vs:[],t:0});
 }
 
-/* ---------- Billy AI ---------- */
-function billyAct(){
+/* ---------- Billy AI (assistant: suggests, never sends) ---------- */
+function billyPick(){
  const cand=vehicles.filter(v=>v.state==='parked'&&!v.dirty&&v.fueled&&!v.stranded&&!v.mistake&&!busy(v)&&!v.order);
  for(const o of orders.filter(o=>o.phase==='wait'&&!SITE[o.site].frozen)){
    const list=[],used=new Set();let ok=true;
    for(const ty of o.need){const v=cand.find(v=>v.type===ty&&!used.has(v));if(!v){ok=false;break;}used.add(v);list.push(v);}
    if(!ok)continue;
-   if(o.key==='dump'&&list[0].load!=='aggregate')continue;
-   if(!expert()&&Math.random()<0.45){
-     const v=list[0];v.mistake=true;v.mt=6;v.mList=list;v.mOrder=o;
-     SFX.buzz();say('WRONG GEAR! TAP CORRECT BILLY!');
-     const s=SITE[o.site];bubble('MY BAD!',v.homeX+60,v.homeY+OY-14);
-   }else startOrder(o,list,SITE[o.site]);
-   return;
+   if(list.some(v=>v.type==='dump'&&v.load!=='aggregate'))continue;
+   return {o,list,age:0};
  }
+ return null;
+}
+function billyAct(){
+ const still=sugg&&sugg.o.phase==='wait'&&sugg.list.every(v=>v.state==='parked'&&!v.dirty&&v.fueled&&!v.stranded&&!v.mistake&&!busy(v));
+ if(!still){
+   sugg=billyPick();
+   if(sugg)say('BILLY: '+sugg.o.label+' READY. TAP UNITS, THEN SITE');
+ }
+ if(sugg&&ev.grid>0)say('BILLY: TRAFFIC JAMMED. SEND ANYWAY OR WAIT');
 }
 function correctVehicle(v){
  if(!v.mistake)return;
@@ -234,10 +254,11 @@ function chaos(){
    const s=Math.random()<0.5?SITE[0]:SITE[1];
    if(!s.frozen&&orders.some(o=>o.site===s.id&&o.phase==='wait')){
      s.frozen=true;const i=s.id;bubble('CALTRANS INSPECTOR: DUST CONTROL!',s.x+s.w/2,s.y+s.h/2+OY);
-     say('CALTRANS INSPECTOR: SEND A WATER TRUCK!');SFX.horn();
+     shift.score=Math.max(0,shift.score-50);
+     say('CALTRANS FINE -50! SEND A WATER TRUCK');SFX.horn();
    }
  }else if(r<0.67){
-   ev.grid=15;say('HIGHWAY GRIDLOCK! 15 SEC');SFX.horn();
+   ev.grid=save.up.traffic?8:15;say('HIGHWAY GRIDLOCK! '+ev.grid+' SEC');SFX.horn();
  }else{
    const cand=vehicles.filter(v=>v.state==='parked'&&!v.stranded&&!v.mistake&&!v.order);
    if(cand.length){pick(cand).stranded=true;say('HYDRAULIC BLOWOUT! TAP THE UNIT TO REPAIR');SFX.buzz();}
@@ -269,7 +290,7 @@ function routeAt(v,s){
 }
 // moves every travelling unit along its route; units on the highway follow the car ahead
 function driveAll(d){
- const GAP=70,SLOW=0.3;
+ const GAP=70,SLOW=save.up.traffic?0.5:0.3;
  const mv=vehicles.filter(v=>(v.state==='enroute'||v.state==='returning')&&v.route);
  for(const v of mv){
    const r=routeAt(v,v.s);v.px=r.x;v.py=r.y;v.seg=r.seg;
@@ -303,7 +324,7 @@ function update(d){
  for(const o of orders){
    if(o.phase==='wait'){if(!SITE[o.site].frozen)o.pat-=d*coffeeMul();if(o.pat<=0)failOrder(o);}
    else if(o.phase==='travel'){
-     if(o.vs.every(v=>v.state!=='enroute')){o.phase='work';o.t=o.free?4:6;o.vs.forEach(v=>v.state='working');}
+     if(o.vs.every(v=>v.state!=='enroute')){o.phase='work';o.t=o.free?4:5;o.vs.forEach(v=>v.state='working');}
    }else if(o.phase==='work'){o.t-=d;if(o.t<=0)completeOrder(o);}
  }
  orders=orders.filter(o=>o.phase!=='gone');
@@ -312,14 +333,25 @@ function update(d){
    if(v.mistake){v.mt-=d;if(v.mt<=0)failMistake(v);}
  }
  processQueue(d);
- if(expert()){
+ if(save.up.crew){
    for(const v of vehicles){
      if(v.state!=='parked'||v.mistake||busy(v))continue;
      if(v.dirty)queue.push(job(v,'wash'));
-     else if(!v.fueled)queue.push(job(v,'fuel'));
    }
  }
- billy.t-=d;if(billy.t<=0){billy.t=expert()?4.8:6;billyAct();}
+ if(sugg)sugg.age+=d;
+ for(const p of plans)p.age+=d;
+ plans=plans.filter(p=>p.age<90&&p.list.every(v=>v.state==='parked'));
+ for(const p of [...plans]){
+   if(!p.list.every(v=>v.state==='parked'&&!v.dirty&&v.fueled&&!v.stranded&&!v.mistake&&!busy(v)))continue;
+   if(p.site.frozen)continue;
+   const key=p.list.map(v=>v.type).sort().join(',');
+   const o=orders.find(o=>o.site===p.site.id&&o.phase==='wait'&&o.key===key);
+   if(!o||p.list.some(v=>v.type==='dump'&&v.load!=='aggregate'))continue;
+   plans.splice(plans.indexOf(p),1);
+   say('PLANNED RUN LAUNCHED');startOrder(o,p.list,p.site);
+ }
+ billy.t-=d;if(billy.t<=0){billy.t=expert()?3:5;billyAct();}
  for(const b of bubbles)b.t-=d;
  bubbles=bubbles.filter(b=>b.t>0);
  msgT-=d;
@@ -451,6 +483,7 @@ function drawVehicle(v){
    g.strokeStyle=C.ink;g.lineWidth=3;g.strokeRect(x,y+6,w-20,h-18);
    txt(def.name,x+(w-20)/2,y+h/2,10,def.light?C.ink:'#fff','center',false);
  }
+ if(sugg&&sugg.list.includes(v)&&Math.floor(performance.now()/300)%2){g.strokeStyle=C.bubble;g.lineWidth=4;g.strokeRect(x-8,y-6,w+16,h+12);txt('BILLY',x+w/2,y-22,11,C.bubble,'center');}
  if(sel.has(v)){g.setLineDash([6,4]);g.strokeStyle=C.bubble;g.lineWidth=3;g.strokeRect(x-6,y-4,w+12,h+8);g.setLineDash([]);}
  if(v.mistake&&flash){g.strokeStyle=C.red;g.lineWidth=5;g.strokeRect(x-4,y+2,w-12,h-6);txt('WRONG GEAR!',x+w/2,y-10,13,C.red,'center');}
  if(v.stranded){
@@ -467,12 +500,12 @@ function drawCard(o,i){
  rect(x+10,y+10,w-20,34,C.yellow,C.ink,3);
  txt(o.label,x+w/2,y+27,17,C.ink,'center',false);
  if(o.phase==='wait'){
-   const pct=Math.max(0,o.pat/40);
+   const pct=Math.max(0,o.pat/(o.maxPat||40));
    const col=pct>0.5?C.green:pct>0.25?'#E9C46A':C.red;
    rect(x+52,y+h-34,w-70,16,'#1E2229');
    rect(x+52,y+h-34,(w-70)*pct,16,col);
    g.fillStyle=C.yellow;g.beginPath();g.arc(x+26,y+h-26,12,0,7);g.fill();g.strokeStyle=C.ink;g.lineWidth=3;g.stroke();
-   txt(s.frozen?'ON HOLD (CALTRANS)':'WAITING FOR UNITS',x+w/2,y+h-52,14,s.frozen?C.red:C.ink,'center',false);
+   txt(s.frozen?'ON HOLD (CALTRANS)':(sugg&&sugg.o===o?'BILLY: TAP UNITS, THEN SITE':'WAITING FOR UNITS'),x+w/2,y+h-52,14,s.frozen?C.red:C.ink,'center',false);
  }else if(o.phase==='travel'){
    txt('EN ROUTE',x+w/2,y+h-40,16,C.ink,'center',false);
  }else{
@@ -509,6 +542,8 @@ function drawHUD(){
  txt('BILLY TRAINING '+save.xp+'%'+(expert()?' EXPERT':''),850,15,13,expert()?C.bubble:C.yellow,'left');
  rect(850,26,150,12,'#111');
  rect(850,26,150*save.xp/100,12,expert()?C.bubble:C.orange);
+ if(plans.length)txt('PLANNED RUNS: '+plans.length,140,48,12,C.bubble,'left');
+ if(shift.streak>=2)txt('STREAK x'+(1+Math.min(1.5,shift.streak*0.25)).toFixed(2),640,48,12,C.bubble,'center');
  const mistake=vehicles.some(v=>v.mistake);
  const cb={x:1012,y:10,w:160,h:40,fn:()=>{const m=vehicles.find(v=>v.mistake);if(m)correctVehicle(m);}};
  const pb={x:1184,y:10,w:84,h:40,fn:()=>{if(S==='play')S='paused';}};
@@ -537,7 +572,7 @@ function drawTitle(){
   'Drag or tap onto a job site to dispatch. Onto WASH BAY or FUEL to service.',
   'Dirty units must be washed and fueled before they go out again.',
   'Drop a BELLY DUMP on the QUARRY to load 20T aggregate.',
-  'Billy makes mistakes on Rookie. Tap the flashing unit or CORRECT BILLY!'
+  'Billy suggests jobs (glowing units). Tap units then a site. Tap a site early to plan a run.'
  ];
  lines.forEach((l,i)=>txt(l,W/2,320+i*34,18,'#eee','center',false));
  rect(W/2-170,520,340,70,C.orange,C.ink,5);
@@ -550,14 +585,14 @@ function drawShop(){
  for(let i=0;i<3;i++)star(W/2-40+i*40,115,16,i<shift.stars);
  txt('SHIFT SCORE '+shift.score+'   BEST '+(save.best||0),W/2,155,22,'#fff','center');
  txt('CASH $'+save.cash,W/2,188,24,C.bubble,'center');
- ['pumps','wash','turbo','coffee','training'].forEach((k,i)=>{
-   const U=UPG[k],L=lvl(k),can=canBuy(k),x=W/2-330,y=220+i*68;
-   rect(x,y,660,58,can?C.steel:'#2B2D42',C.ink,4);
-   txt(U.name,x+14,y+20,20,C.yellow,'left');
-   txt(U.desc,x+14,y+42,14,'#ddd','left',false);
-   txt(k==='training'?'XP '+save.xp+'%':'LV '+L+'/'+U.max,x+420,y+20,18,'#fff','left');
-   txt(can?'BUY $'+U.cost(L):'MAXED',x+540,y+34,18,can?C.bubble:'#888','left');
-   if(can)clickMap.push({x,y,w:660,h:58,fn:()=>buy(k)});
+ ['pumps','wash','turbo','coffee','crew','traffic','training'].forEach((k,i)=>{
+   const U=UPG[k],L=lvl(k),can=canBuy(k),x=W/2-330,y=208+i*54;
+   rect(x,y,660,48,can?C.steel:'#2B2D42',C.ink,4);
+   txt(U.name,x+14,y+16,18,C.yellow,'left');
+   txt(U.desc,x+14,y+36,13,'#ddd','left',false);
+   txt(k==='training'?'XP '+save.xp+'%':'LV '+L+'/'+U.max,x+420,y+16,16,'#fff','left');
+   txt(can?'BUY $'+U.cost(L):'MAXED',x+540,y+26,16,can?C.bubble:'#888','left');
+   if(can)clickMap.push({x,y,w:660,h:48,fn:()=>buy(k)});
  });
  rect(W/2-170,600,340,56,C.orange,C.ink,5);
  txt('START DAY '+save.day,W/2,628,30,C.ink,'center',false);
