@@ -458,7 +458,27 @@ function drawSites(){
 }
 const SPR_SRC={excavator:[23,29,174,141],dozer:[392,26,162,148],lowboy:[934,190,250,185],dump:[26,395,212,193],water:[612,440,223,148],grader:[586,600,265,159]};
 const SPR_IMG=new Image();let SPR_OK=false;
-SPR_IMG.onload=()=>{SPR_OK=true;};
+let SPR_CANVAS=null;
+SPR_IMG.onload=()=>{
+ SPR_CANVAS=SPR_IMG;
+ try{
+   const c=document.createElement('canvas');c.width=SPR_IMG.naturalWidth;c.height=SPR_IMG.naturalHeight;
+   const x=c.getContext('2d');x.drawImage(SPR_IMG,0,0);
+   const im=x.getImageData(0,0,c.width,c.height),d=im.data,iw=c.width,ih=c.height;
+   const light=p=>d[p*4]>=225&&d[p*4+1]>=225&&d[p*4+2]>=225;
+   const seen=new Uint8Array(iw*ih),q=[];
+   const push=p=>{if(!seen[p]&&light(p)){seen[p]=1;q.push(p);}};
+   for(let xx=0;xx<iw;xx++){push(xx);push((ih-1)*iw+xx);}
+   for(let yy=0;yy<ih;yy++){push(yy*iw);push(yy*iw+iw-1);}
+   while(q.length){
+     const p=q.pop();d[p*4+3]=0;
+     const px=p%iw,py=(p-px)/iw;
+     if(px>0)push(p-1);if(px<iw-1)push(p+1);if(py>0)push(p-iw);if(py<ih-1)push(p+iw);
+   }
+   x.putImageData(im,0,0);SPR_CANVAS=c;
+ }catch(e){}
+ SPR_OK=true;
+};
 SPR_IMG.src='sprites/vehicles.png';
 function drawVehicle(v){
  const p=getPos(v),x=p.x,y=p.y,w=v.w,h=v.h,def=VT[v.type];
@@ -469,7 +489,7 @@ function drawVehicle(v){
    const dh=64,dw=Math.round(dh*s[2]/s[3]);
    const dx=x+(w-dw)/2,dy=y+h-dh+6;
    g.imageSmoothingEnabled=true;
-   g.drawImage(SPR_IMG,s[0],s[1],s[2],s[3],dx,dy,dw,dh);
+   g.drawImage(SPR_CANVAS,s[0],s[1],s[2],s[3],dx,dy,dw,dh);
    g.imageSmoothingEnabled=false;
    if(v.dirty){g.fillStyle='rgba(127,85,57,.35)';g.fillRect(dx,dy,dw,dh);}
  }else{
