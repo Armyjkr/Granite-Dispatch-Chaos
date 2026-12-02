@@ -411,7 +411,16 @@ function star(x,y,r,on){
 // building art sheet: fuel station, wash bay and quarry drawn from the repo image
 const BLD_IMG=new Image();let BLD_CANVAS=null,BLD_OK=false;
 const BLD_RECT={fuel:[148,28,1184,836],wash:[1500,56,1140,784],quarry:[1228,792,1376,728]};
-function drawBld(key,R){const [sx,sy,sw,sh]=BLD_RECT[key];const s=Math.min(R.w/sw,R.h/sh);const w=sw*s,h=sh*s;g.drawImage(BLD_CANVAS,sx,sy,sw,sh,R.x+(R.w-w)/2,R.y+(R.h-h)/2,w,h);}
+const BLD_CACHE={};
+function drawBld(key,R){
+ const [sx,sy,sw,sh]=BLD_RECT[key];const s=Math.min(2*R.w/sw,2*R.h/sh);const tw=Math.round(sw*s),th=Math.round(sh*s);
+ if(!BLD_CACHE[key]){
+   let c=document.createElement('canvas');c.width=sw;c.height=sh;c.getContext('2d').drawImage(BLD_CANVAS,sx,sy,sw,sh,0,0,sw,sh);
+   while(c.width/2>=tw){const d=document.createElement('canvas');d.width=Math.round(c.width/2);d.height=Math.round(c.height/2);const y=d.getContext('2d');y.imageSmoothingQuality='high';y.drawImage(c,0,0,d.width,d.height);c=d;}
+   const f=document.createElement('canvas');f.width=tw;f.height=th;const z=f.getContext('2d');z.imageSmoothingQuality='high';z.drawImage(c,0,0,tw,th);BLD_CACHE[key]=f;
+ }
+ const w=tw/2,h=th/2;g.drawImage(BLD_CACHE[key],R.x+(R.w-w)/2,R.y+(R.h-h)/2,w,h);
+}
 function drawBldYard(){
  drawBld('fuel',FUEL);drawBld('wash',WASH);drawBld('quarry',QUARRY);
  for(const s of SLOTS){g.strokeStyle='#FFEA00';g.lineWidth=3;g.strokeRect(s.x-4,s.y-4,104,58);}
