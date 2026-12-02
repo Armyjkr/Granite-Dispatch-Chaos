@@ -419,7 +419,8 @@ function drawSites(){
    txt(s.name,s.x+s.w/2,s.y+18,22,C.yellow,'center');
    if(s.frozen){
      rect(s.x,s.y,s.w,s.h,'rgba(0,0,0,.35)',null);
-     txt('CALTRANS HOLD',s.x+s.w/2,s.y+s.h-30,18,C.red,'center');
+     txt('CALTRANS HOLD',s.x+s.w/2,s.y+s.h-46,18,C.red,'center');
+     txt('TAP HERE: SEND WATER TRUCK',s.x+s.w/2,s.y+s.h-22,14,C.yellow,'center');
    }
  }
 }
@@ -606,7 +607,17 @@ function onDown(p){
      return;
    }
  }
+ for(const st of [SITE[0],SITE[1]])if(st.frozen&&!sel.size&&inR(w.x,w.y,st)){dustControl(st);return;}
  if(sel.size)targetAction(w);
+}
+// one tap on a CALTRANS hold sends the nearest clean, fueled water truck to lay dust control
+function dustControl(site){
+ const t=vehicles.find(v=>v.type==='water'&&v.state==='parked'&&!v.dirty&&v.fueled&&!v.stranded&&!v.mistake&&!busy(v));
+ if(!t){
+   const w=vehicles.find(v=>v.type==='water');
+   say(w&&w.state!=='parked'?'WATER TRUCK IS OUT ON A JOB':'WATER TRUCK NOT READY: WASH & FUEL IT');SFX.buzz();return;
+ }
+ dispatch([t],site);
 }
 function onMove(p){
  if(!drag)return;
