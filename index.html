@@ -2,10 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Granite Dispatch Chaos</title>
 <style>
-html,body{margin:0;height:100%;background:#1E2229;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+html,body{margin:0;height:100%;background:#1E2229;overflow:hidden;touch-action:none;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
 #wrap{position:absolute;left:50%;top:50%;width:1280px;height:720px;transform-origin:center center}
 canvas{display:block;width:1280px;height:720px}
 </style>
@@ -18,7 +18,10 @@ canvas{display:block;width:1280px;height:720px}
 const W=1280,H=720,OY=60;
 const cv=document.getElementById('c'),g=cv.getContext('2d');
 g.imageSmoothingEnabled=false;
-function fit(){const s=Math.min(innerWidth/W,innerHeight/H);document.getElementById('wrap').style.transform=`translate(-50%,-50%) scale(${s})`;}
+let ROT=false,SCALE=1;
+const TS=(Math.min(innerWidth,innerHeight)<=820||('ontouchstart' in window))?1.25:1;
+function fit(){const pw=innerWidth,ph=innerHeight;ROT=ph>pw&&('ontouchstart' in window||navigator.maxTouchPoints>0);SCALE=ROT?Math.min(ph/W,pw/H):Math.min(pw/W,ph/H);document.getElementById('wrap').style.transform=ROT?`translate(-50%,-50%) rotate(90deg) scale(${SCALE})`:`translate(-50%,-50%) scale(${SCALE})`;}
+addEventListener('orientationchange',()=>setTimeout(fit,250));
 addEventListener('resize',fit);fit();
 
 const C={yellow:'#FFB703',orange:'#FB8500',asphalt:'#1E2229',road:'#2B2D42',steel:'#3A414E',mud:'#7F5539',red:'#E63946',redD:'#D90429',bubble:'#FFEA00',green:'#2A9D8F',ink:'#111111'};
@@ -411,7 +414,7 @@ function rect(x,y,w,h,f,s,lw){
  if(s){g.strokeStyle=s;g.lineWidth=lw||4;g.strokeRect(x+(lw||4)/2,y+(lw||4)/2,w-(lw||4),h-(lw||4));}
 }
 function txt(t,x,y,size,col,align,stroke){
- g.font='bold '+size+'px Impact, "Trebuchet MS", sans-serif';
+ g.font='bold '+(size*TS)+'px Impact, "Trebuchet MS", sans-serif';
  g.textAlign=align||'left';g.textBaseline='middle';
  if(stroke!==false){g.lineWidth=Math.max(3,size/6);g.strokeStyle=C.ink;g.strokeText(t,x,y);}
  g.fillStyle=col||'#fff';g.fillText(t,x,y);
@@ -839,7 +842,7 @@ function draw(){
 }
 
 /* ---------- input ---------- */
-function pt(e){const r=cv.getBoundingClientRect();return {x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height};}
+function pt(e){if(ROT){const cx=innerWidth/2,cy=innerHeight/2;return {x:W/2+(e.clientY-cy)/SCALE,y:H/2-(e.clientX-cx)/SCALE};}const r=cv.getBoundingClientRect();return {x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height};}
 function onDown(p){
  if(S==='title'){if(hasProgress()&&inR(p.x,p.y,RESTART_BTN)){tryRestart();return;}startShift();return;}
  if(S==='paused'){if(inR(p.x,p.y,PAUSE_RESTART)){tryRestart();return;}S='play';return;}
