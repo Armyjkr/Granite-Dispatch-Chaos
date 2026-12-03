@@ -103,7 +103,7 @@ const fuelT=()=>Math.max(1,2-0.5*save.up.pumps);
 const starsFor=s=>s>=1800?3:s>=1200?2:s>=600?1:0;
 const fmt=t=>{t=Math.max(0,Math.ceil(t));return Math.floor(t/60)+':'+(t%60<10?'0':'')+(t%60);};
 
-function say(t,sp){msg=t;msgT=2.5;speaker=sp||speakerFor(t);}
+function say(t,sp){msg=t;msgT=1e9;speaker=sp||speakerFor(t);}
 let parts=[],shakeT=0;
 let lostFlashT=0,lostMsg='';
 function shake(t){shakeT=Math.max(shakeT,t);}
@@ -141,7 +141,7 @@ function endShift(){
  const st=starsFor(shift.score);
  save.score+=shift.score;save.best=Math.max(save.best||0,shift.score);
  save.day++;persist();
- shift.stars=st;S='shop';sel.clear();drag=null;SFX.ding();say(st>=3?'BILLY: THREE STARS! BEAUTIFUL WORK':st>=1?'BILLY: SOLID SHIFT. TRAIN UP AND GO AGAIN':'BILLY: ROUGH SHIFT. CHECK THE CARDS AND RETRY');msgT=14;
+ shift.stars=st;S='shop';sel.clear();drag=null;SFX.ding();say(st>=3?'BILLY: THREE STARS! BEAUTIFUL WORK':st>=1?'BILLY: SOLID SHIFT. TRAIN UP AND GO AGAIN':'BILLY: ROUGH SHIFT. CHECK THE CARDS AND RETRY');
 }
 
 /* ---------- restart ---------- */
@@ -754,7 +754,7 @@ function drawHUD(){
    const tw=g.measureText(msg).width+30;
    const sp=speaker&&CHR_OK&&CAST[speaker.who]?speaker:null;
    const pw=sp?92:0,bw=tw+pw,bx=640-bw/2;
-   rect(bx,70,bw,sp?82:36,C.bubble,C.ink,3);
+   rect(bx,70,bw,sp?82:36,C.bubble,C.ink,3);msgBox={x:bx,y:70,w:bw,h:sp?82:36};
    if(sp){g.imageSmoothingEnabled=true;drawPortrait(sp,bx+6,76,70);g.imageSmoothingEnabled=false;}
    txt(msg,bx+pw+tw/2,sp?111:88,20,C.redD,'center',false);
  }
@@ -786,7 +786,7 @@ function drawTitle(){
  rect(W/2-170,520,340,70,C.orange,C.ink,5);
  txt('START SHIFT',W/2,555,34,C.ink,'center',false);
  if(hasProgress()){rect(RESTART_BTN.x,RESTART_BTN.y,RESTART_BTN.w,RESTART_BTN.h,C.red,C.ink,4);txt('RESTART GAME',RESTART_BTN.x+RESTART_BTN.w/2,RESTART_BTN.y+RESTART_BTN.h/2,16,'#fff','center');}
- if(msgT>0)txt(msg,W/2,612,18,C.bubble,'center');
+ if(msgT>0){txt(msg,W/2,612,18,C.bubble,'center');msgBox={x:200,y:596,w:880,h:34};}
 }
 function drawShop(){
  clickMap=[];
@@ -811,7 +811,7 @@ function drawShop(){
  txt('NEXT SHIFT JOBSITES: '+activeForDay(save.day).map(id=>SITE_POOL[id].name).join(' / '),W/2,590,14,C.yellow,'center');
  rect(RESTART_BTN.x,RESTART_BTN.y,RESTART_BTN.w,RESTART_BTN.h,C.red,C.ink,4);txt('RESTART GAME',RESTART_BTN.x+RESTART_BTN.w/2,RESTART_BTN.y+RESTART_BTN.h/2,15,'#fff','center');
  clickMap.push({x:RESTART_BTN.x,y:RESTART_BTN.y,w:RESTART_BTN.w,h:RESTART_BTN.h,fn:tryRestart});
- if(msgT>0)txt(msg,W/2,688,20,C.bubble,'center');
+ if(msgT>0){txt(msg,W/2,688,20,C.bubble,'center');msgBox={x:200,y:672,w:880,h:34};}
 }
 function buy(k){
  if(!canBuy(k))return;
@@ -827,10 +827,11 @@ function drawPaused(){
  txt('TAP TO RESUME',W/2,H/2+40,22,'#fff','center');
  rect(PAUSE_RESTART.x,PAUSE_RESTART.y,PAUSE_RESTART.w,PAUSE_RESTART.h,C.red,C.ink,4);
  txt('RESTART GAME (TAP TWICE)',PAUSE_RESTART.x+PAUSE_RESTART.w/2,PAUSE_RESTART.y+PAUSE_RESTART.h/2,16,'#fff','center');
- if(msgT>0)txt(msg,W/2,H/2+170,18,C.bubble,'center');
+ if(msgT>0){txt(msg,W/2,H/2+170,18,C.bubble,'center');msgBox={x:200,y:H/2+152,w:880,h:34};}
 }
 
-function draw(){
+let msgBox=null;
+function draw(){msgBox=null;
  g.clearRect(0,0,W,H);
  drawWorld();
  if(S==='play'||S==='paused')drawHUD();
@@ -844,6 +845,7 @@ function draw(){
 /* ---------- input ---------- */
 function pt(e){if(ROT){const cx=innerWidth/2,cy=innerHeight/2;return {x:W/2+(e.clientY-cy)/SCALE,y:H/2-(e.clientX-cx)/SCALE};}const r=cv.getBoundingClientRect();return {x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height};}
 function onDown(p){
+ if(msgBox&&msgT>0&&inR(p.x,p.y,msgBox)){msgT=0;msg='';return;}
  if(S==='title'){if(hasProgress()&&inR(p.x,p.y,RESTART_BTN)){tryRestart();return;}startShift();return;}
  if(S==='paused'){if(inR(p.x,p.y,PAUSE_RESTART)){tryRestart();return;}S='play';return;}
  if(S==='shop'){for(const b of clickMap)if(inR(p.x,p.y,b)){b.fn();return;}return;}
